@@ -59,6 +59,6 @@ cflags = [
 # Each package's SHA-256, checked by every build; `helpers/packages.py build <nife> <dir>
 # --update-digests` rewrites this table after a reviewed change.
 [package_digest]
-aarch64 = "sha256:b8031333cbe6b83789e126a16028b55856b944233c09540e2b963b2bc7d553f0"
-riscv64 = "sha256:dba2f7c59b2a0d864bf312cf77bec29283bbd8f245e7786d8bb46a257958eef0"
-x86_64 = "sha256:a354e0cf35035c046a59f9799a4419985bf36c83f9b49a1b0634cfa9501f838f"
+aarch64 = "sha256:eb5a7ef78ac0bffd5e419bae99d54416e7c4eb0e39437013a75574058cf83fa1"
+riscv64 = "sha256:1cffd5746730ae0932c12238485e6f4e8389976802259f70df31e0088d171eac"
+x86_64 = "sha256:a3b07ede3c6c6ea31c41d306a7e684eb357afa5902e5cd64a2839fcbc274a3bf"
