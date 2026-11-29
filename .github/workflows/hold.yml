@@ -1,0 +1,27 @@
+# hold: the required check that stays red while a hold label is on the pull request
+# (`needs-architect` or `held-by-lane`) or while a `Held on` line in its body names a pull request
+# that has not merged (ruled 2026-11-29 UTC; nifeos/record:notes/held-on-line.md has the form).
+#
+# The check is partsfoundry/crate-workflows' reusable hold.yml, the one every crate calls, so the
+# parser and the verdict are the same code everywhere. It is pinned at a full commit like every
+# action here.
+#
+# `edited` is the body edit: a `Held on` line added or removed must flip the check. basalt has no
+# merge queue, so nothing else reruns the check once a target merges; the reusable workflow's
+# `rerun` job does that, every 15 minutes, for each open pull request whose targets have all merged.
+#
+# Names provisional: the file and the workflow. The job's check name, `hold / architect hold`, is
+# the one the crates' rulesets require.
+name: architect hold
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  pull-requests: read
+  actions: write
+jobs:
+  hold:
+    uses: partsfoundry/crate-workflows/.github/workflows/hold.yml@fb5aaa258a2f70854ddc1a9808ea7615fab06cee # lane/held-on-line, partsfoundry/crate-workflows#110
