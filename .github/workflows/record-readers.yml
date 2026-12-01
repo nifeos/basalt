@@ -1,0 +1,125 @@
+# record readers: a pull request that moves the `[record]` pin runs nife's record-reading checks
+# against the record commit it proposes, on nife's main, and fails when they fail.
+#
+# nife's lint reads the design record at the commit the `[record]` table of pins.toml on this
+# repository's main names (nife's `helpers/record_root.py`). The gate and `packages` check nothing
+# about the record, so a record pin that nife's main cannot pass merged green here and turned every
+# nife pull request's lint red from then on: nifeos/record#178 retired interface 2 while nife still
+# built its crate, #154 pinned it, and nife was red until nifeos/nife#4239 merged an hour later.
+#
+# **Which nife.** nife's main, not the nife commit pins.toml names. The breakage is in nife's pull
+# requests, and each of them is linted as a merge onto nife's main with the record at this
+# repository's pin; the nife pin trails main by up to a day and is not what any later lint runs.
+# So the question this check asks is the one that went wrong: does nife's main pass with this
+# record? Its price is that the verdict can move when nife's main moves, with no change here.
+#
+# **Which checks.** `helpers/record_readers.py` picks them from nife's own `script/lint` at that
+# commit: every section whose code reads the record or basalt's pins, directly or through the
+# helpers it runs or imports. Each runs as `script/lint --section <name>`, as a nife lane would run
+# it. Sections that run clippy or another cargo build are left out and named in the log: they need
+# nife's whole nightly toolchain and its targets, and they read no record document. The rest need
+# only `cargo metadata`, which the runner image's stable cargo answers, so no toolchain is
+# installed: `RUSTUP_TOOLCHAIN=stable` keeps rustup from fetching the nightly nife's
+# rust-toolchain.toml names. One section runs typos, which is fetched as the release binary at the
+# version the `lint` job's action pins, checked against its digest. nife is checked out with its
+# whole history, since one section reads a workflow's age from it.
+#
+# **When it runs.** On every pull request, so it can be a required check: a check that a path filter
+# skipped would never report and would hold every other pull request. When the pull request leaves
+# the `[record]` commit as it is and touches neither this file nor the helper, the job says so and
+# passes in seconds. When it changes this file or the helper, it runs against the current pin, as a
+# dry run of itself. basalt has no merge queue, so there is no merge_group run.
+#
+# Names provisional: the file, the workflow and the job.
+name: record readers
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: record-readers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: nife's main reads the pinned record
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Does this pull request move the record pin
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -e
+          eval "$(helpers/pins.py get record | sed 's/^/pin_/')"
+          echo "commit=$pin_commit" >> "$GITHUB_OUTPUT"
+          echo "slug=$pin_slug" >> "$GITHUB_OUTPUT"
+          if [ -z "$BASE" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Started by hand: checking the record at $pin_commit."
+            exit 0
+          fi
+          before="$(git show "$BASE:pins.toml" | python3 -c \
+            'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["record"]["commit"])')"
+          if [ "$before" != "$pin_commit" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "The record pin moves from $before to $pin_commit."
+          elif git diff --name-only "$BASE" HEAD -- .github/workflows/record-readers.yml \
+                helpers/record_readers.py | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "This check itself changed: checking the current record pin, $pin_commit."
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "The record pin stays at $pin_commit and this check is unchanged; nothing to check."
+          fi
+
+      # nife and the record are public, so the default token reads them; nothing here pushes.
+      - name: Check out nife's main
+        if: steps.plan.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: nifeos/nife
+          ref: main
+          path: nife
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the record at the proposed pin
+        if: steps.plan.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ steps.plan.outputs.slug }}
+          ref: ${{ steps.plan.outputs.commit }}
+          path: record
+          persist-credentials: false
+
+      - name: Install typos
+        if: steps.plan.outputs.run == 'true'
+        env:
+          VERSION: v1.52.2
+          DIGEST: 3b13d1291281d39d01822e54035636487a7a0f228e70097899b1e33aeb0e7e93
+        run: |
+          set -e
+          archive="typos-$VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/crate-ci/typos/releases/download/$VERSION/$archive"
+          echo "$DIGEST  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/typos"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/typos" ./typos
+          echo "$RUNNER_TEMP/typos" >> "$GITHUB_PATH"
+
+      - name: Run nife's record-reading lint sections
+        if: steps.plan.outputs.run == 'true'
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: helpers/record_readers.py check nife record
