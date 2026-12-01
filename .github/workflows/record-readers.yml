@@ -20,7 +20,9 @@
 # nife's whole nightly toolchain and its targets, and they read no record document. The rest need
 # only `cargo metadata`, which the runner image's stable cargo answers, so no toolchain is
 # installed: `RUSTUP_TOOLCHAIN=stable` keeps rustup from fetching the nightly nife's
-# rust-toolchain.toml names.
+# rust-toolchain.toml names. One section runs typos, which is fetched as the release binary at the
+# version the `lint` job's action pins, checked against its digest. nife is checked out with its
+# whole history, since one section reads a workflow's age from it.
 #
 # **When it runs.** On every pull request, so it can be a required check: a check that a path filter
 # skipped would never report and would hold every other pull request. When the pull request leaves
@@ -89,6 +91,7 @@ jobs:
           repository: nifeos/nife
           ref: main
           path: nife
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Check out the record at the proposed pin
@@ -99,6 +102,21 @@ jobs:
           ref: ${{ steps.plan.outputs.commit }}
           path: record
           persist-credentials: false
+
+      - name: Install typos
+        if: steps.plan.outputs.run == 'true'
+        env:
+          VERSION: v1.52.2
+          DIGEST: 3b13d1291281d39d01822e54035636487a7a0f228e70097899b1e33aeb0e7e93
+        run: |
+          set -e
+          archive="typos-$VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/crate-ci/typos/releases/download/$VERSION/$archive"
+          echo "$DIGEST  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/typos"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/typos" ./typos
+          echo "$RUNNER_TEMP/typos" >> "$GITHUB_PATH"
 
       - name: Run nife's record-reading lint sections
         if: steps.plan.outputs.run == 'true'
