@@ -26,18 +26,20 @@ that names `record_root` only in prose is counted too. A section that runs clipp
 cargo build is left out and named, since it needs the whole toolchain and does not read the record
 for what it builds.
 
-**How the record is pinned for nife.** nife reads the pins from basalt's main and keeps them in a
-cache keyed by main's commit (`qualified_paths._pins`, under `$NIFE_PINNED_TREES`). `check` writes
-that cache entry from this checkout's `pins.toml`, in a fresh directory, so nife reads the pins
-this pull request proposes; it sets `RECORD_TREE` to `<record>`, which `record_root` reads only
-when it is at the pinned commit. Before any section runs it asks nife's
+**How the record is pinned for nife.** nife reads the pins from `pins.toml` on basalt's main, which
+it finds with `git ls-remote` and `git fetch` of basalt's URL (`qualified_paths._pins`). `check`
+commits this checkout's `pins.toml` alone to a scratch repository and points that URL at it
+through git's `url.<base>.insteadOf`, set in the environment (`GIT_CONFIG_COUNT`), so every git
+nife runs sees the proposed pins as basalt's main, and a merge to the real main during the run
+changes nothing. It also gives nife a fresh `$NIFE_PINNED_TREES` and sets `RECORD_TREE` to
+`<record>`, which `record_root` reads only when it is at the pinned commit. Before any section
+runs it asks nife's
 `helpers/record_root.py --commit` which record commit it sees and stops unless that is the proposed
 one, so a change in how nife reads the pins fails here loudly instead of checking the wrong record.
 
 Name and interface provisional.
 """
 
-import json
 import os
 import pathlib
 import re
@@ -156,7 +158,7 @@ def sections(nife):
 
 
 def pins():
-    """This checkout's pins in the shape nife caches them: {repository name: commit}."""
+    """This checkout's pins, as nife reads them: {repository name: commit}."""
     with MANIFEST.open("rb") as f:
         manifest = tomllib.load(f)
     return {t["repository"][len(PREFIX):].removesuffix(".git"): t["commit"]
@@ -180,10 +182,17 @@ def check(nife, record):
         fail(f"{record} is at {have}, and {MANIFEST.name} pins the record at {want}")
     selected, skipped = sections(nife)
 
-    cache = pathlib.Path(tempfile.mkdtemp(prefix="record-readers-"))
-    head = git("ls-remote", BASALT, "refs/heads/main").split()[0]
-    (cache / f"basalt-pins-{head}.json").write_text(json.dumps(proposed))
-    env = dict(os.environ, NIFE_PINNED_TREES=str(cache), RECORD_TREE=str(record.resolve()))
+    scratch = pathlib.Path(tempfile.mkdtemp(prefix="record-readers-"))
+    basalt = scratch / "basalt"
+    git("init", "-q", "-b", "main", str(basalt))
+    (basalt / MANIFEST.name).write_bytes(MANIFEST.read_bytes())
+    git("-C", str(basalt), "add", MANIFEST.name)
+    git("-C", str(basalt), "-c", "user.name=record readers", "-c",
+        "user.email=record-readers@example.invalid", "commit", "-q", "-m", "the proposed pins")
+    (scratch / "pinned-trees").mkdir()
+    env = dict(os.environ, NIFE_PINNED_TREES=str(scratch / "pinned-trees"),
+               RECORD_TREE=str(record.resolve()), GIT_CONFIG_COUNT="1",
+               GIT_CONFIG_KEY_0=f"url.{basalt.as_uri()}.insteadOf", GIT_CONFIG_VALUE_0=BASALT)
     seen = subprocess.run([sys.executable, "helpers/record_root.py", "--commit"], cwd=nife,
                           env=env, capture_output=True, text=True, check=False)
     if seen.returncode or seen.stdout.strip() != want:
