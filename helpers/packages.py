@@ -755,7 +755,7 @@ def base_recipe():
 def release_packages(image, owners):
     """The packages a release image carries: the owner of each program in the pin's image
     definition. Anything else a `--test` build packs (`fixtures`, `demos`) is a test package, and
-    goes to `TEST_CHANNEL` only."""
+    goes to `TEST_CHANNEL` only. Name: provisional."""
     return {owners[program] for program in image["programs"]}
 
 

@@ -262,8 +262,9 @@ jobs:
             script/ci-build "$check"
           done
 
-  # Provisional name. Boots the image basalt composed from its own packages: nife milestone 909
-  # item 4. Its two boots are required checks; their names are provisional.
+  # Provisional name. Boots the image basalt composed from its own packages and types the shell's
+  # check at its prompt: nife milestone 909 item 4. Its two boots are required checks; their names
+  # are provisional.
   #
   # CodeQL's `actions/cache-poisoning/poisonable-step` query looks for a cache restored after
   # running checked-out code; no job in this repository restores a cache
@@ -399,7 +400,8 @@ jobs:
             echo "::endgroup::"
           done
 
-      # A boot that stops short of the prompt is diagnosed from its serial log.
+      # A composed boot that stops short of the prompt is diagnosed from its serial log. The shell's
+      # check prints its own transcript to the job log, which is where its failures are read.
       - name: Upload the boot logs
         if: failure() && hashFiles('nife/target/base-image-*.log') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

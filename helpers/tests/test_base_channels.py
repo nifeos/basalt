@@ -42,7 +42,7 @@ class ReleasePackages(unittest.TestCase):
 
 
 class BaseChannels(unittest.TestCase):
-    RELEASE = {"swish", "jig"}
+    RELEASE = frozenset({"swish", "jig"})
 
     def test_a_release_package_goes_to_rolling_and_to_test_in_a_test_build(self):
         self.assertEqual(packages.base_channels("swish", self.RELEASE, test=True),
