@@ -21,9 +21,9 @@
 # packages are what enter the image, and then composes each architecture's kernel and initial
 # ramdisk from them with the pin's `cargo xtask base-image`, boots it, and types the pin's shell
 # check (`script/swish-check --composed`) at its prompt. No binary in the image's ramdisk came from
-# nife's tree build, and neither did the check's disk seed or test recipes. The kernel, and on x86_64
-# the UEFI loader, are still built from the pin's crates. Its two boots are required checks (see
-# CONTRIBUTING.md); their names are provisional.
+# nife's tree build, and neither did the check's disk seed or test recipes. The kernel, and on
+# x86_64 the UEFI loader, are still built from the pin's crates. Its two boots are required checks
+# (see CONTRIBUTING.md); their names are provisional.
 #
 # Nothing here publishes. A run on main that passes every job starts publish.yml, a workflow of its
 # own, which puts the packages on a Release and the index on Pages and the second address. It is
@@ -358,11 +358,11 @@ jobs:
       # runner builds only the arches it boots.
       #
       # `--test` asks the pin for the test image's packages as well. They are `fixtures`, whose
-      # programs the kernel's boot self-test runs, `demos`, which the shell's check types at, and one
-      # package per test recipe. The test catalog vouches for the recipes' packages, and the check
-      # seeds its disk from them. `base` puts them all, and the index that lists them, in the `test`
-      # channel beside `rolling`, which is what the composer's `--test` reads. Their archives never
-      # enter `rolling`, so a published index cannot name a package no release image carries.
+      # programs the kernel's boot self-test runs, `demos`, which the shell's check types at, and
+      # one package per test recipe. The test catalog vouches for the recipes' packages, and the
+      # check seeds its disk from them. `base` puts them all, and the index that lists them, in the
+      # `test` channel beside `rolling`, which is what the composer's `--test` reads. Their archives
+      # never enter `rolling`, so a published index cannot name a package no release image carries.
       - name: Build the base packages at the pin into the repository
         run: helpers/packages.py base nife repository --triples ${{ matrix.triples }} --test
 

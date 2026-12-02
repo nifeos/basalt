@@ -120,6 +120,20 @@ class RecipeStems(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 packages.recipe_stems(nife, "aarch64")
 
+    def test_a_base_package_is_known_by_its_name_key_not_its_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = pathlib.Path(d)
+            (nife / "packages").mkdir()
+            (nife / "packages" / "other-file.package.toml").write_text('name = "shell"\n')
+            (nife / "packages" / "shell.recipe.toml").write_text(
+                'name = "shell"\nversion = "0.1.0"\narchitecture = "aarch64"\n'
+            )
+            # The message, since any refusal would raise SystemExit.
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                packages.recipe_stems(nife, "aarch64")
+            self.assertIn("is also a base package's name", err.getvalue())
+
     def test_a_pin_with_no_recipes_names_none(self):
         with tempfile.TemporaryDirectory() as d:
             (pathlib.Path(d) / "packages").mkdir()
