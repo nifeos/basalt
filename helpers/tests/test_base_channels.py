@@ -85,3 +85,27 @@ class ReadBaseImage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecipeStems(unittest.TestCase):
+    """`recipe_stems` names the packages a pin's test recipes make, so `build_base` lays them in the
+    test channel instead of failing them as base packages at another version."""
+
+    def test_only_the_architectures_recipes_are_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = pathlib.Path(d)
+            (nife / "packages").mkdir()
+            for file, arch in (("dialer.recipe.toml", "aarch64"), ("dialer-x86_64.recipe.toml", "x86_64")):
+                (nife / "packages" / file).write_text(
+                    f'name = "dialer"\nversion = "0.1.0"\narchitecture = "{arch}"\n'
+                )
+            # A base package's membership is not a recipe and is never named.
+            (nife / "packages" / "shell.package.toml").write_text('name = "shell"\n')
+            stems = packages.recipe_stems(nife, "aarch64")
+            self.assertEqual(list(stems), ["dialer-0.1.0-aarch64"])
+            self.assertEqual(stems["dialer-0.1.0-aarch64"].name, "dialer.recipe.toml")
+
+    def test_a_pin_with_no_recipes_names_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d) / "packages").mkdir()
+            self.assertEqual(packages.recipe_stems(pathlib.Path(d), "aarch64"), {})

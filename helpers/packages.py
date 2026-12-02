@@ -770,6 +770,48 @@ def base_channels(name, release, test):
     return [TEST_CHANNEL]
 
 
+def recipe_stems(nife, arch):
+    """The packages the pin's test recipes make for `arch`: `<name>-<version>-<arch>` for each
+    `packages/*.recipe.toml` whose `architecture` is `arch`, mapped to the recipe's path. nife's
+    `cargo xtask base-packages <arch> --test` packs these beside the base packages once the pin asks
+    it to (nife milestone 909): the shell's check installs them, and a test image's catalog vouches
+    for them, so they are a test image's packages and go to `TEST_CHANNEL` only. Name: provisional."""
+    stems = {}
+    for path in sorted((nife / "packages").glob("*.recipe.toml")):
+        recipe = tomllib.loads(path.read_text())
+        if recipe.get("architecture") == arch:
+            stems[f"{recipe['name']}-{recipe['version']}-{arch}"] = path
+    return stems
+
+
+def source_archive_test_recipe(recipe, recipe_path, stem, test_recipe_path, nife, checkout, dest):
+    """A test recipe's package's corresponding source: the nife commit whose tree built it, the
+    test recipe that says what it packs, and a `BUILT-FROM` note.
+
+    Members, under `<stem>-source/`: `packages/<file>.recipe.toml`, `recipes/base.toml`,
+    `helpers/packages.py`, `pins.toml` and `BUILT-FROM`. As with a base package there is no
+    `upstream/`: the source is the nife commit. Name: provisional."""
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=checkout, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    pins = tomllib.loads((BASALT / "pins.toml").read_text())
+    note = (
+        f"{stem}, a package of the base image's test channel, as basalt builds it.\n\n"
+        f"The source is the tree of nife at {pins['nife']['repository']} commit {commit}\n"
+        f"(the nife pin in pins.toml is {pins['nife']['commit']}). The package is built from that\n"
+        "commit's test recipe by its own `cargo xtask base-packages <arch> --test`. No release\n"
+        "image carries it: the shell's check on a composed test image installs it.\n"
+    )
+    members = [
+        (f"packages/{test_recipe_path.name}", test_recipe_path.read_bytes()),
+        (f"recipes/{recipe_path.name}", recipe_path.read_bytes()),
+        ("helpers/packages.py", (BASALT / "helpers" / "packages.py").read_bytes()),
+        ("pins.toml", (BASALT / "pins.toml").read_bytes()),
+        ("BUILT-FROM", note.encode()),
+    ]
+    write_source_tarball(f"{stem}-source", members, dest)
+
+
 def build_base(nife, repository, triples, test=False):
     """Build the base packages at the pinned nife commit and lay them out as the repository.
 
@@ -781,7 +823,11 @@ def build_base(nife, repository, triples, test=False):
     `TEST_CHANNEL` beside `rolling`: a composed boot check reads that channel, and
     an index `publish` serves never names a package a release image does not carry. Composing the
     image is `cargo xtask base-image <arch> --from <repository> --catalog <index>`, run by the job
-    that boots it, so this verb stays a package build."""
+    that boots it, so this verb stays a package build.
+
+    A package one of the pin's test recipes makes (`recipe_stems`) is a test package too, whatever
+    its version: it goes to `TEST_CHANNEL` with its own source archive, and fails a build without
+    `test`. A pin that does not pack them leaves the channel without them."""
     recipe_path, recipe = base_recipe()
     check()
     checkout = nife.resolve()
@@ -816,8 +862,19 @@ def build_base(nife, repository, triples, test=False):
         if not built:
             fail(f"base-packages wrote no packages for {arch}")
         suffix = f"-{recipe['version']}-{arch}"
+        test_recipes = recipe_stems(nife, arch)
         for package in built:
             stem = package.stem
+            if stem in test_recipes:
+                if not test:
+                    fail(f"{package.name}: a test recipe's package in a release build; pass --test")
+                shutil.copyfile(package, test_targets / package.name)
+                test_lines.append(f"{stem} sha256:{sha256(package)}\n")
+                source_archive_test_recipe(
+                    recipe, recipe_path, stem, test_recipes[stem], nife, checkout,
+                    test_source_dir / f"{stem}-source.tar.gz",
+                )
+                continue
             if not stem.endswith(suffix):
                 fail(f"{package.name}: not `{recipe['name']}-<name>{suffix}`; was it built at another version?")
             name = stem[: -len(suffix)]
