@@ -16,14 +16,14 @@
 # **A proposal, not a push.** Like the nife pin bump (`pin-bump.yml`), the bump lands as a pull
 # request on one branch, `pin/record`, force-pushed on each run so there is only ever one open, and
 # the required checks run on it. Unlike that one, this run does not arm auto-merge: a person or an
-# agent merges it. The gate and `packages` check nothing about the record, so their green says
-# only that the rest of basalt is unchanged, and a merge to main still publishes a Release.
+# agent merges it or arms it. The gate and `packages` check nothing about the record, so their green
+# says only that the rest of basalt is unchanged, and a merge to main still publishes a Release.
 #
-# **Which identity.** The same as the nife pin bump, for the same reasons: with the automation App's
-# secrets (`AUTOMATION_APP_ID`, `AUTOMATION_APP_KEY`) the run uses an installation token and the pull
-# request triggers the required checks on its own; with only `github.token` it starts `gate` and
-# `packages` itself with `gh workflow run`, and opening the pull request then needs Settings >
-# Actions > General > "Allow GitHub Actions to create and approve pull requests".
+# **Which identity.** The automation App's (`AUTOMATION_APP_ID`, `AUTOMATION_APP_KEY`), as an
+# installation token, so the pull request starts its own required checks. GitHub starts no workflow
+# for a push or a pull request made with `github.token`, so a bump made with it would wait forever
+# on checks that never start. A run without the App's secrets therefore fails before it pushes, and
+# names what is missing.
 #
 # On a pull request that touches this file or helpers/pins.py, the job runs as a dry run: it reads
 # the record's main, rewrites the pin in its own checkout, checks that only the `[record]` commit
@@ -54,9 +54,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  pull-requests: write
-  actions: write
+  contents: read
 
 jobs:
   propose:
@@ -64,12 +62,26 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
       DRY_RUN: ${{ github.event_name == 'pull_request' }}
     steps:
+      - name: Refuse to propose without the automation App
+        if: env.DRY_RUN != 'true'
+        env:
+          APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          APP_KEY: ${{ secrets.AUTOMATION_APP_KEY }}
+        run: |
+          missing=""
+          [ -n "$APP_ID" ] || missing="$missing AUTOMATION_APP_ID"
+          [ -n "$APP_KEY" ] || missing="$missing AUTOMATION_APP_KEY"
+          [ -z "$missing" ] || {
+            echo "::error::record pin bump: missing secret:$missing. Without the App's token the" \
+                 "pull request's required checks would never start, so nothing is pushed."
+            exit 1
+          }
+
       - name: Mint an installation token for the automation App
         id: app-token
-        if: env.AUTOMATION_APP_ID != '' && env.DRY_RUN != 'true'
+        if: env.DRY_RUN != 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         with:
           app-id: ${{ secrets.AUTOMATION_APP_ID }}
@@ -131,11 +143,10 @@ jobs:
             || { echo "record pin bump: files other than pins.toml changed: $changed" >&2; exit 1; }
           git diff
 
-      - name: Push the branch, start the checks, open or update the pull request
+      - name: Push the branch, open or update the pull request
         if: steps.plan.outputs.skip == 'false' && env.DRY_RUN != 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           CURRENT: ${{ steps.plan.outputs.current }}
           TARGET: ${{ steps.plan.outputs.target }}
           REPOSITORY: ${{ steps.plan.outputs.repository }}
@@ -156,12 +167,6 @@ jobs:
           What changed in the record: $REPOSITORY/compare/$CURRENT...$TARGET"
           git push --force origin "$branch"
 
-          if [ -z "$APP_TOKEN" ]; then
-            gh workflow run gate.yml --ref "$branch"
-            gh workflow run packages.yml --ref "$branch"
-            echo "Started gate and packages on $branch (a github.token push starts no workflow by itself)."
-          fi
-
           title="pin record at $short_target"
           body="**Lane:** $branch, opened by the record pin-bump workflow.
 
@@ -174,14 +179,12 @@ jobs:
           \`pins.toml\`, and the workflow refuses any other change before it pushes.
 
           This branch is force-pushed on every run, so it always proposes the record's newest main.
-          Auto-merge is not armed; merge it by hand."
+          This workflow does not arm auto-merge. A person or an agent merges it or arms it; once armed, it
+          merges when every required check passes, nife's main reading this pin among them."
           existing="$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --title "$title" --body "$body"
             echo "Updated pull request #$existing in place."
-          elif ! gh pr create --head "$branch" --base main --title "$title" --body "$body"; then
-            echo "::error::Could not open the pull request. With github.token this needs Settings >" \
-                 "Actions > General > 'Allow GitHub Actions to create and approve pull requests'." \
-                 "The branch $branch is pushed and the checks are running on it."
-            exit 1
+          else
+            gh pr create --head "$branch" --base main --title "$title" --body "$body"
           fi
