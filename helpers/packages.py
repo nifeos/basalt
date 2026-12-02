@@ -78,8 +78,9 @@ own: the membership is the pinned checkout's `packages/<name>.package.toml` file
 its `packages/base-image.toml` (nife milestone 909). One `cargo xtask base-packages <arch>` per
 architecture builds and packs them with that commit's own producer, and this verb lays the packages
 and their source archives out as the repository `build` writes. `--test` passes the pin's `--test`,
-which adds the `fixtures` package: the kernel's boot self-test runs it and no release image carries
-it, so its archive and its index line go to a `test` channel beside `rolling`, never into it.
+which adds the `fixtures` package (the kernel's boot self-test runs it) and `demos` (the shell's
+check types at it). No release image carries them, so their archives and index lines go to a `test`
+channel beside `rolling`, never into it.
 
 Name and interface provisional.
 """
@@ -104,11 +105,10 @@ BASALT = pathlib.Path(__file__).resolve().parent.parent
 USER_AGENT = "basalt-packages (https://github.com/nifeos/basalt)"
 TRIPLES = ["aarch64-unknown-nife", "riscv64-unknown-nife", "x86_64-unknown-nife"]
 CHANNEL = "rolling"
-# The channel a composed boot check reads: the base packages plus `fixtures`, which no release
-# image carries. `publish` serves `CHANNEL` only, so a test package cannot reach an index.
+# The channel a composed boot check reads: the base packages plus the ones only a test image
+# carries (`fixtures`, and `demos` for the shell's check). `publish` serves `CHANNEL` only, so a
+# test package cannot reach an index.
 TEST_CHANNEL = "test"
-# The package only a test image carries (nife's `base_image::TEST_PACKAGE`).
-TEST_PACKAGE = "fixtures"
 
 
 def fail(message):
@@ -752,14 +752,33 @@ def base_recipe():
     return found[0]
 
 
+def release_packages(image, owners):
+    """The packages a release image carries: the owner of each program in the pin's image
+    definition. Anything else a `--test` build packs (`fixtures`, `demos`) is a test package, and
+    goes to `TEST_CHANNEL` only. Name: provisional."""
+    return {owners[program] for program in image["programs"]}
+
+
+def base_channels(name, release, test):
+    """The channels a base package named `name` goes to: a release package to `CHANNEL`, and to
+    `TEST_CHANNEL` too when `test`; a test package to `TEST_CHANNEL` only. A test package in a
+    build without `test` fails it, since a release build must not pack one. Name: provisional."""
+    if name in release:
+        return [CHANNEL, TEST_CHANNEL] if test else [CHANNEL]
+    if not test:
+        fail(f"`{name}`: a test package in a release build; pass --test")
+    return [TEST_CHANNEL]
+
+
 def build_base(nife, repository, triples, test=False):
     """Build the base packages at the pinned nife commit and lay them out as the repository.
 
     One `cargo xtask base-packages <arch> [--test]` per architecture, which builds the programs and
     packs one `.nifepkg` per base package with that commit's own producer. The packages and their
     source archives land where `build` puts them, so `publish` serves the base beside every other
-    package. `test` asks the pin for the `fixtures` package too and lays that one, and the index
-    that lists it, in `TEST_CHANNEL` beside `rolling`: a composed boot check reads that channel, and
+    package. `test` asks the pin for its test image's packages too (`fixtures`, and any other package
+    owning no program of the image definition) and lays those, and the index that lists them, in
+    `TEST_CHANNEL` beside `rolling`: a composed boot check reads that channel, and
     an index `publish` serves never names a package a release image does not carry. Composing the
     image is `cargo xtask base-image <arch> --from <repository> --catalog <index>`, run by the job
     that boots it, so this verb stays a package build."""
@@ -767,7 +786,8 @@ def build_base(nife, repository, triples, test=False):
     check()
     checkout = nife.resolve()
     nife = stage_nife(checkout)
-    image, image_path, _ = read_base_image(nife, recipe)
+    image, image_path, owners = read_base_image(nife, recipe)
+    release = release_packages(image, owners)
     if image["version"] != recipe["version"]:
         fail(
             f"{recipe_path.relative_to(BASALT)}: version {recipe['version']}, but the pinned "
@@ -802,19 +822,16 @@ def build_base(nife, repository, triples, test=False):
                 fail(f"{package.name}: not `{recipe['name']}-<name>{suffix}`; was it built at another version?")
             name = stem[: -len(suffix)]
             line = f"{stem} sha256:{sha256(package)}\n"
-            if name == TEST_PACKAGE:
-                if not test:
-                    fail(f"{package.name}: a test package in a release build; pass --test")
-                shutil.copyfile(package, test_targets / package.name)
-                test_lines.append(line)
-                archive = test_source_dir / f"{name}-{recipe['version']}-source.tar.gz"
-            else:
+            channels = base_channels(name, release, test)
+            if CHANNEL in channels:
                 shutil.copyfile(package, targets / package.name)
                 lines.append(line)
-                if test:
-                    shutil.copyfile(package, test_targets / package.name)
-                    test_lines.append(line)
-                archive = source_dir / f"{name}-{recipe['version']}-source.tar.gz"
+            if TEST_CHANNEL in channels:
+                shutil.copyfile(package, test_targets / package.name)
+                test_lines.append(line)
+            # A release package's source sits with the release; a test package's with the test channel.
+            sources = source_dir if CHANNEL in channels else test_source_dir
+            archive = sources / f"{name}-{recipe['version']}-source.tar.gz"
             source_archive_base(recipe, recipe_path, name, image_path, nife, checkout, archive)
         print(f"packages: {len(built)} base packages for {arch}")
     (metadata / "stand-in-index").write_text("".join(lines))
@@ -1065,7 +1082,7 @@ def main():
     base.add_argument("repository", type=pathlib.Path)
     base.add_argument("--triples", nargs="+", default=TRIPLES)
     base.add_argument("--test", action="store_true",
-                      help=f"ask the pin for the `{TEST_PACKAGE}` package too, into the {TEST_CHANNEL} channel")
+                      help=f"ask the pin for its test image's packages too, into the {TEST_CHANNEL} channel")
     p = sub.add_parser("publish")
     p.add_argument("repository", type=pathlib.Path)
     p.add_argument("site", type=pathlib.Path)

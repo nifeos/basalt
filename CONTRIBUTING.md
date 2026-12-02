@@ -47,14 +47,15 @@ Seven checks are required before anything merges into `main`:
 | jig installs them (swish-check-x86_64) | the same on x86_64 |
 | nife at its pin (image build and system test, three architectures) | the pinned nife commit builds and passes its own system test |
 | lint (recipes, ruff, typos) | every recipe names a license and its license files, ruff is clean on `helpers/*.py`, the helpers' tests pass, and typos is clean on the tree |
-| boots the image it composed (composed-aarch64-riscv64) | an image composed from basalt's own base packages reaches the prompt on aarch64 and riscv64 |
+| boots the image it composed (composed-aarch64-riscv64) | an image composed from basalt's own base packages reaches the prompt on aarch64 and riscv64 and passes the shell's check there |
 | boots the image it composed (composed-x86_64) | the same on x86_64 |
 
 Two more legs of the install job, `jig installs them (rg-threads-aarch64-riscv64)` and `jig
 installs them (rg-threads-x86_64)`, run nife's `rg-threads` rows on the same packages: `rg` walking
 in parallel at four cores, and the unmodified `ioping`, `hackbench` and `sqlite`. They are not
 required checks, but the `publish` workflow waits for them. CodeQL runs too, and is not required. The two composed checks compose and boot an image from
-basalt's own base packages (nife milestone 909 item 4), and their check names are provisional.
+basalt's own base packages and type the shell's check at its prompt (nife milestone 909), and their
+check names are provisional.
 
 ## Licenses
 
