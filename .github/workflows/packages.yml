@@ -277,9 +277,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Three composed boots (a 180-second watch cap each), building the base packages twice for two
     # architectures on one leg (once staged by `base`, once in the checkout for the check), and the
-    # shell's check on each composed image. `install` and `build` take 60 for the check on the
-    # tree's image; this builds and boots more.
-    timeout-minutes: 150
+    # shell's check on each composed image. The first green run took 14 minutes on the x86_64 leg
+    # and 18 on the aarch64 and riscv64 one; 60 leaves room for a cold runner, as `install` has.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
