@@ -248,8 +248,8 @@ commit=e2ee497174609a23288898a355c933d639dda53c
   test image's packages (`fixtures`, `demos`) can be composed without ever entering `rolling`; a
   second consumer of a composed test image rebuilds the base packages for itself.
 - **The composed check's inputs beyond the image are tree builds.** The shell's check seeds its
-  disk from the pin's recipe packages and a few programs that the job builds in its own nife
-  checkout (`base-packages --test`, a second build), and the composed test catalog lists those
+  disk from the pin's recipe packages and a few programs that the pin's `base-image --from
+  --test` builds in the job's own nife checkout, and the composed test catalog lists those
   recipes. Only the programs in the image's ramdisk come from basalt's packages: the kernel is
   built in the checkout, and the ramdisk's catalog also vouches for the recipe packages built
   there.

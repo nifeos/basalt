@@ -275,9 +275,9 @@ jobs:
     # Runs whatever its needs concluded, and fails in its first step unless both passed.
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.runner }}
-    # Three composed boots (a 180-second watch cap each), building the base packages twice for two
-    # architectures on one leg (once staged by `base`, once in the checkout for the check), and the
-    # shell's check on each composed image. The first green run took 14 minutes on the x86_64 leg
+    # Three composed boots (a 180-second watch cap each), building the base packages for two
+    # architectures on one leg and the test recipes' programs for the check, and the shell's check
+    # on each composed image. The first green run took 14 minutes on the x86_64 leg
     # and 18 on the aarch64 and riscv64 one; 60 leaves room for a cold runner, as `install` has.
     timeout-minutes: 60
     strategy:
@@ -369,14 +369,12 @@ jobs:
       # type the shell's check at it (nife milestone 909's last line). `swish-check --composed`
       # boots the kernel and archive `base-image` just wrote and builds no image of its own.
       #
-      # The image's programs come from basalt's packages; the check's other inputs do not. It seeds
-      # the leg's disk with the pin's recipe packages and a few programs from this checkout's own
-      # build, and the composed test catalog lists those recipes, which `base-image --test` packs
-      # from the programs built in this tree. `base` built in its staged copy, not here, and that
-      # copy carries no repository, which the disk seed reads (`git ls-files`). So
-      # `base-packages --test` first builds the same programs in this checkout, a second build that
-      # leaves the image's own bytes to the packages above. nife asks for `base-image` to be the
-      # last build before the check for its architecture, so each architecture runs all three
+      # The image's programs come from basalt's packages; the check's other inputs do not yet. It
+      # seeds the leg's disk with the pin's recipe packages and a few programs, and the composed
+      # test catalog lists those recipes; `base-image --from --test` builds their programs in this
+      # checkout and packs them (nifeos/nife#4371), and the seed reads this checkout's repository
+      # (`git ls-files`), which `base`'s staged copy lacks. nife asks for `base-image` to be the
+      # last build before the check for its architecture, so each architecture composes and checks
       # before the next begins. `basalt-fetch` reads `build`'s repository for the lines that
       # install from basalt.
       - name: Compose and boot the image from the repository, then type at its prompt
@@ -386,9 +384,6 @@ jobs:
           export NIFE_BASALT_REPOSITORY="$GITHUB_WORKSPACE/fetched"
           cargo xtask basalt-fetch
           for arch in ${{ matrix.arches }}; do
-            echo "::group::build the check's programs for $arch in this checkout"
-            cargo xtask base-packages "$arch" --test
-            echo "::endgroup::"
             echo "::group::compose and boot $arch"
             cargo xtask base-image "$arch" \
               --from "$GITHUB_WORKSPACE/repository/test/targets" \
