@@ -251,8 +251,8 @@ commit=e2ee497174609a23288898a355c933d639dda53c
 - **The composed image's kernel is built in nife's checkout.** The image's programs, the test
   recipes' packages its catalog vouches for, and the programs the shell's check seeds its disk with
   all come from basalt's packages, with `jig` read from the image's own archive. The job's nife
-  checkout still builds the kernel and the trust root it carries. Home: nife milestone 909's next
-  step, which packages the kernel.
+  checkout still builds the kernel, with the trust root it carries, and on x86_64 the UEFI loader.
+  Home: nife milestone 909's next step, which packages both.
 
 - **Nothing is published until calef's steps above are done.** Until then the repository lives
   only as a workflow artifact, and the check serves it from nife's test index host.

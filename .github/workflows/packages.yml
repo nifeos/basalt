@@ -276,9 +276,9 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.runner }}
     # Three composed boots (a 180-second watch cap each), building the base and test packages for
-    # two architectures on one leg, and the shell's check on each composed image. The first green
-    # run took 14 minutes on the x86_64 leg
-    # and 18 on the aarch64 and riscv64 one; 60 leaves room for a cold runner, as `install` has.
+    # two architectures on one leg, and the shell's check on each composed image. One run took 10
+    # minutes on the x86_64 leg and 15 on the aarch64 and riscv64 one; 60 leaves room for a cold
+    # runner, as `install` has.
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -374,9 +374,9 @@ jobs:
       # recipes' packages from the test channel too and lays them beside the image, and the check
       # seeds the leg's disk from them (`run-by-path` and `run-by-path-std` carry the programs it
       # runs by path), takes `jig` from the archive it boots and `rg` from `build`'s repository
-      # through `basalt-fetch`. Two inputs still come from this checkout: the kernel, which
-      # `base-image` builds (nife milestone 909's next step packages it), and the files `rg`
-      # searches (`git ls-files`), which `base`'s staged copy lacks. nife asks for `base-image` to
+      # through `basalt-fetch`. Two inputs still come from this checkout: the kernel (and on x86_64
+      # the UEFI loader), which `base-image` builds (nife milestone 909's next step packages both),
+      # and the files `rg` searches (`git ls-files`), which `base`'s staged copy lacks. nife asks for `base-image` to
       # be the last build before the check for its architecture, so each architecture composes and
       # checks before the next begins.
       - name: Compose and boot the image from the repository, then type at its prompt
