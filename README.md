@@ -92,11 +92,14 @@ does not know basalt exists.
   builds the base packages at the pin with `helpers/packages.py base <nife> <repository> --test`,
   so basalt's own packages are what enter the image, and then composes each architecture's kernel
   and initial ramdisk from them with the pin's `cargo xtask base-image <arch> --from
-  repository/test/targets --catalog repository/test/metadata/stand-in-index --test --boot`. No
-  binary in the ramdisk comes from nife's tree build. `--test` is what carries the `fixtures`
-  package the kernel's boot self-test runs, and it lands in the `test` channel beside `rolling`,
-  which `publish` never serves. Its two composed boots are required checks; the check names are
-  provisional.
+  repository/test/targets --catalog repository/test/metadata/stand-in-index --test --boot`, and
+  types the pin's shell check (`script/swish-check --arch <arch> --composed`) at the composed
+  image's prompt. No binary in the ramdisk comes from nife's tree build; the kernel is built from
+  the pin's crates, and the check's disk seed and test recipes from the job's own checkout.
+  `--test` is what carries the packages no release image holds (`fixtures`, which the kernel's
+  boot self-test runs, and `demos`, which the shell's check types at), and they land in the `test`
+  channel beside `rolling`, which `publish` never serves. Its two composed checks are required;
+  the check names are provisional.
 - [`publish`](.github/workflows/publish.yml), a workflow of its own, runs once a `packages` run on
   `main` has passed every job: the packages go on a GitHub Release and the index on GitHub Pages
   at `basalt.nifeos.org`, as the next section says. It is a separate run because `build` runs a
@@ -242,8 +245,12 @@ commit=e2ee497174609a23288898a355c933d639dda53c
   and boots from its own base packages while a `jig install` of one is still served by nife's
   packages. Home: milestone 909 item 2, where the image names basalt's index.
 - **The composed job's `test` channel is built per runner and thrown away.** It exists so the
-  boot self-test's `fixtures` programs can be composed without ever entering `rolling`; a second
-  consumer of a composed test image rebuilds the base packages for itself.
+  test image's packages (`fixtures`, `demos`) can be composed without ever entering `rolling`; a
+  second consumer of a composed test image rebuilds the base packages for itself.
+- **The composed check's inputs beyond the image are tree builds.** The shell's check seeds its
+  disk from the pin's recipe packages and a few programs that the job builds in its own nife
+  checkout (`base-packages --test`, a second build), and the composed test catalog lists those
+  recipes. Only the image's ramdisk comes from basalt's packages.
 
 - **Nothing is published until calef's steps above are done.** Until then the repository lives
   only as a workflow artifact, and the check serves it from nife's test index host.
