@@ -772,8 +772,9 @@ def recipe_stems(nife, arch):
     asks it to (nife milestone 909): the shell's check installs them or seeds its disk from them,
     and a test image's catalog vouches for them, so they are a test image's packages and go to
     `TEST_CHANNEL` only. Name: provisional."""
+    # The `name` key, as `read_base_image` reads it: a file's name need not be its package's.
     packages = {
-        p.name.removesuffix(".package.toml") for p in (nife / "packages").glob("*.package.toml")
+        tomllib.loads(p.read_text())["name"] for p in (nife / "packages").glob("*.package.toml")
     }
     stems = {}
     for path in sorted((nife / "packages").glob("*.recipe.toml")):

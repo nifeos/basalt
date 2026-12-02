@@ -98,8 +98,8 @@ does not know basalt exists.
   disk seed and test recipes. The kernel, and on x86_64 the UEFI loader, are built from the pin's
   crates. `--test` is what carries the packages no release image holds: `fixtures`, which the
   kernel's boot self-test runs, `demos`, which the shell's check types at, and one per test recipe.
-  They land in the `test` channel beside `rolling`, which `publish` never serves. Its two composed checks are required;
-  the check names are provisional.
+  They land in the `test` channel beside `rolling`, which `publish` never serves. Its two composed
+  checks are required; the check names are provisional.
 - [`publish`](.github/workflows/publish.yml), a workflow of its own, runs once a `packages` run on
   `main` has passed every job: the packages go on a GitHub Release and the index on GitHub Pages
   at `basalt.nifeos.org`, as the next section says. It is a separate run because `build` runs a

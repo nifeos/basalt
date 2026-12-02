@@ -187,8 +187,10 @@ def check(nife, record):
     git("init", "-q", "-b", "main", str(basalt))
     (basalt / MANIFEST.name).write_bytes(MANIFEST.read_bytes())
     git("-C", str(basalt), "add", MANIFEST.name)
+    # Signing off: the scratch commit must not ask for the key a developer's own config names.
     git("-C", str(basalt), "-c", "user.name=record readers", "-c",
-        "user.email=record-readers@example.invalid", "commit", "-q", "-m", "the proposed pins")
+        "user.email=record-readers@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q",
+        "-m", "the proposed pins")
     (scratch / "pinned-trees").mkdir()
     env = dict(os.environ, NIFE_PINNED_TREES=str(scratch / "pinned-trees"),
                RECORD_TREE=str(record.resolve()), GIT_CONFIG_COUNT="1",
