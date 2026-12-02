@@ -1,6 +1,7 @@
-"""Tests of which channel `helpers/packages.py base --test` lays each base package in: a package
-owning a program of the pin's image definition is a release package and goes to `rolling` (and the
-test channel), and any other package a test build packs goes to the test channel only.
+"""Tests of which channel `helpers/packages.py base --test` lays each package in: a package owning
+a program of the pin's image definition is a release package and goes to `rolling` (and the test
+channel), and any other package a test build packs, a test recipe's among them, goes to the test
+channel only.
 
     python3 -m unittest discover -s helpers/tests
 
@@ -10,9 +11,12 @@ Name: provisional, as is the file's name.
 import contextlib
 import io
 import pathlib
+import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 HELPERS = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HELPERS))
@@ -81,6 +85,204 @@ class ReadBaseImage(unittest.TestCase):
             recipe = {"base": {"image": "packages/base-image.toml"}}
             image, _, owners = packages.read_base_image(nife, recipe)
             self.assertEqual(packages.release_packages(image, owners), {"shell", "core-tools"})
+
+
+class RecipeStems(unittest.TestCase):
+    """`recipe_stems` names the packages a pin's test recipes make, so `build_base` lays them in the
+    test channel; read as base packages, a recipe at the base version would look for a
+    `packages/<name>.package.toml` that does not exist, and one at another version would fail."""
+
+    def test_only_the_architectures_recipes_are_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = pathlib.Path(d)
+            (nife / "packages").mkdir()
+            for file, arch in (
+                ("dialer.recipe.toml", "aarch64"),
+                ("dialer-x86_64.recipe.toml", "x86_64"),
+            ):
+                (nife / "packages" / file).write_text(
+                    f'name = "dialer"\nversion = "0.1.0"\narchitecture = "{arch}"\n'
+                )
+            # A base package's membership is not a recipe and is never named.
+            (nife / "packages" / "shell.package.toml").write_text('name = "shell"\n')
+            stems = packages.recipe_stems(nife, "aarch64")
+            self.assertEqual(list(stems), ["dialer-0.1.0-aarch64"])
+            self.assertEqual(stems["dialer-0.1.0-aarch64"].name, "dialer.recipe.toml")
+
+    def test_a_recipe_named_after_a_base_package_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = pathlib.Path(d)
+            (nife / "packages").mkdir()
+            (nife / "packages" / "shell.package.toml").write_text('name = "shell"\n')
+            (nife / "packages" / "shell.recipe.toml").write_text(
+                'name = "shell"\nversion = "0.1.0"\narchitecture = "aarch64"\n'
+            )
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                packages.recipe_stems(nife, "aarch64")
+
+    def test_a_pin_with_no_recipes_names_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d) / "packages").mkdir()
+            self.assertEqual(packages.recipe_stems(pathlib.Path(d), "aarch64"), {})
+
+
+    def test_a_recipe_without_a_name_or_version_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = pathlib.Path(d)
+            (nife / "packages").mkdir()
+            (nife / "packages" / "dialer.recipe.toml").write_text(
+                'name = "dialer"\narchitecture = "aarch64"\n'
+            )
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                packages.recipe_stems(nife, "aarch64")
+
+    def test_two_recipes_making_one_stem_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = pathlib.Path(d)
+            (nife / "packages").mkdir()
+            for file in ("dialer.recipe.toml", "dialer-again.recipe.toml"):
+                (nife / "packages" / file).write_text(
+                    'name = "dialer"\nversion = "0.1.0"\narchitecture = "aarch64"\n'
+                )
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                packages.recipe_stems(nife, "aarch64")
+
+    def test_a_malformed_recipe_is_refused_by_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = pathlib.Path(d)
+            (nife / "packages").mkdir()
+            (nife / "packages" / "dialer.recipe.toml").write_text('name = "dialer\n')
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                packages.recipe_stems(nife, "aarch64")
+            self.assertIn("dialer.recipe.toml", err.getvalue())
+
+
+DIALER_STEMS = {"dialer-0.1.0-aarch64": pathlib.Path("dialer.recipe.toml")}
+
+
+class IsTestRecipePackage(unittest.TestCase):
+    def test_a_test_recipes_package_is_one(self):
+        self.assertTrue(
+            packages.is_test_recipe_package("dialer-0.1.0-aarch64", DIALER_STEMS, test=True)
+        )
+
+    def test_a_base_package_is_left_to_base_channels(self):
+        self.assertFalse(
+            packages.is_test_recipe_package("shell-0.1.0-aarch64", DIALER_STEMS, test=True)
+        )
+
+    def test_a_test_recipes_package_fails_a_release_build(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            packages.is_test_recipe_package("dialer-0.1.0-aarch64", DIALER_STEMS, test=False)
+
+
+class BuildBase(unittest.TestCase):
+    """`build_base` driven end to end on a pin-shaped tree, with the cargo build replaced by one
+    that writes the packages a pin packing test recipes would write. The base recipe is this
+    repository's own, so the base packages are built at its version."""
+
+    VERSION = packages.base_recipe()[1]["version"]
+
+    def tree(self, d):
+        nife = pathlib.Path(d) / "nife"
+        (nife / "packages").mkdir(parents=True)
+        (nife / "packages" / "base-image.toml").write_text(
+            f'version = "{self.VERSION}"\nprograms = ["swish"]\n'
+        )
+        (nife / "packages" / "shell.package.toml").write_text(
+            'name = "shell"\nprograms = ["swish"]\n'
+        )
+        (nife / "packages" / "fixtures.package.toml").write_text('name = "fixtures"\n')
+        # One recipe at the base version, which the suffix check alone would misread, and one at
+        # another version.
+        for name, version in (("dialer", self.VERSION), ("greeting", "0.2.0")):
+            (nife / "packages" / f"{name}.recipe.toml").write_text(
+                f'name = "{name}"\nversion = "{version}"\narchitecture = "aarch64"\n'
+            )
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(git + ["init", "-q"], cwd=nife, check=True)
+        subprocess.run(git + ["add", "."], cwd=nife, check=True)
+        subprocess.run(git + ["commit", "-qm", "pin"], cwd=nife, check=True)
+        return nife
+
+    def fake_run(self, cmd, cwd, env=None):
+        arch = cmd[3]
+        out = pathlib.Path(cwd) / "target" / "packages"
+        out.mkdir(parents=True, exist_ok=True)
+        stems = [f"shell-{self.VERSION}-{arch}"]
+        if "--test" in cmd:
+            stems += [
+                f"fixtures-{self.VERSION}-{arch}",
+                f"dialer-{self.VERSION}-{arch}",
+                f"greeting-0.2.0-{arch}",
+            ]
+        for stem in stems:
+            (out / f"{stem}.nifepkg").write_bytes(stem.encode())
+
+    def build(self, d, test):
+        nife = self.tree(d)
+        repository = pathlib.Path(d) / "repository"
+        with (
+            mock.patch.object(packages, "check"),
+            mock.patch.object(packages, "stage_nife", lambda checkout: checkout),
+            mock.patch.object(packages, "run", self.fake_run),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            packages.build_base(nife, repository, ["aarch64-unknown-nife"], test=test)
+        return repository
+
+    @staticmethod
+    def index(repository, channel):
+        text = (repository / channel / "metadata" / "stand-in-index").read_text()
+        return [line.split()[0] for line in text.splitlines()]
+
+    def test_test_recipe_packages_go_to_the_test_channel_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            repository = self.build(d, test=True)
+            v = self.VERSION
+            self.assertEqual(self.index(repository, packages.CHANNEL), [f"shell-{v}-aarch64"])
+            self.assertEqual(
+                sorted(self.index(repository, packages.TEST_CHANNEL)),
+                sorted([
+                    f"shell-{v}-aarch64",
+                    f"fixtures-{v}-aarch64",
+                    f"dialer-{v}-aarch64",
+                    "greeting-0.2.0-aarch64",
+                ]),
+            )
+            rolling = repository / packages.CHANNEL
+            self.assertFalse(list((rolling / "targets").glob("dialer-*")))
+            self.assertFalse(list((rolling / "sources").glob("dialer-*")))
+            test = repository / packages.TEST_CHANNEL
+            for stem in (f"dialer-{v}-aarch64", "greeting-0.2.0-aarch64"):
+                self.assertTrue((test / "targets" / f"{stem}.nifepkg").exists())
+                with tarfile.open(test / "sources" / f"{stem}-source.tar.gz") as archive:
+                    names = archive.getnames()
+                self.assertIn(f"{stem}-source/BUILT-FROM", names)
+                self.assertIn(f"{stem}-source/packages/{stem.split('-')[0]}.recipe.toml", names)
+
+    def test_a_release_build_meeting_a_test_recipes_package_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = self.tree(d)
+
+            def run(cmd, cwd, env=None):
+                # A release build of a pin that packs a recipe package anyway.
+                self.fake_run(cmd + ["--test"], cwd, env)
+
+            err = io.StringIO()
+            with (
+                mock.patch.object(packages, "check"),
+                mock.patch.object(packages, "stage_nife", lambda checkout: checkout),
+                mock.patch.object(packages, "run", run),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(err),
+                self.assertRaises(SystemExit),
+            ):
+                packages.build_base(
+                    nife, pathlib.Path(d) / "repository", ["aarch64-unknown-nife"], test=False
+                )
+            self.assertIn("a test recipe's package in a release build", err.getvalue())
 
 
 if __name__ == "__main__":
