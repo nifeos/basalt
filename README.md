@@ -292,8 +292,9 @@ commit=e2ee497174609a23288898a355c933d639dda53c
   status separately at roughly three times the provisioning cost per run.
 - **The system test runs a second time for every pin.** nife's merge queue already ran it on the
   same commit. That is the price of the gate existing here before a split needs it here.
-- **The bump depends on the automation App.** It mints an installation token from the secrets
-  `AUTOMATION_APP_ID` and `AUTOMATION_APP_KEY`. Without them it falls back to `github.token`, which
+- **The bumps depend on the automation App.** Each mints an installation token from the secrets
+  `AUTOMATION_APP_ID` and `AUTOMATION_APP_KEY`. Without them the record bump fails before it pushes,
+  and the nife bump falls back to `github.token`, which
   starts no workflow (the bump then starts the gate itself) and cannot open a pull request unless
   "Allow GitHub Actions to create and approve pull requests" is on.
 - **`main` has required checks and no merge queue.** The seven checks CONTRIBUTING.md lists must
