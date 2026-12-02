@@ -245,14 +245,14 @@ commit=e2ee497174609a23288898a355c933d639dda53c
   and boots from its own base packages while a `jig install` of one is still served by nife's
   packages. Home: milestone 909 item 2, where the image names basalt's index.
 - **The composed job's `test` channel is built per runner and thrown away.** It exists so the
-  test image's packages (`fixtures`, `demos`) can be composed without ever entering `rolling`; a
-  second consumer of a composed test image rebuilds the base packages for itself.
-- **The composed check's inputs beyond the image are tree builds.** The shell's check seeds its
-  disk from the pin's recipe packages and a few programs that the pin's `base-image --from
-  --test` builds in the job's own nife checkout, and the composed test catalog lists those
-  recipes. Only the programs in the image's ramdisk come from basalt's packages: the kernel is
-  built in the checkout, and the ramdisk's catalog also vouches for the recipe packages built
-  there.
+  test image's packages (`fixtures`, `demos` and the test recipes') can be composed without ever
+  entering `rolling`; a second consumer of a composed test image rebuilds the base packages for
+  itself.
+- **The composed image's kernel is built in nife's checkout.** The image's programs, the test
+  recipes' packages its catalog vouches for, and the programs the shell's check seeds its disk with
+  all come from basalt's packages, with `jig` read from the image's own archive. The job's nife
+  checkout still builds the kernel and the trust root it carries. Home: nife milestone 909's next
+  step, which packages the kernel.
 
 - **Nothing is published until calef's steps above are done.** Until then the repository lives
   only as a workflow artifact, and the check serves it from nife's test index host.

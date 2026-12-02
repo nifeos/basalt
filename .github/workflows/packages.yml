@@ -275,9 +275,9 @@ jobs:
     # Runs whatever its needs concluded, and fails in its first step unless both passed.
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.runner }}
-    # Three composed boots (a 180-second watch cap each), building the base packages for two
-    # architectures on one leg and the test recipes' programs for the check, and the shell's check
-    # on each composed image. The first green run took 14 minutes on the x86_64 leg
+    # Three composed boots (a 180-second watch cap each), building the base and test packages for
+    # two architectures on one leg, and the shell's check on each composed image. The first green
+    # run took 14 minutes on the x86_64 leg
     # and 18 on the aarch64 and riscv64 one; 60 leaves room for a cold runner, as `install` has.
     timeout-minutes: 60
     strategy:
@@ -358,10 +358,11 @@ jobs:
       # runner builds only the arches it boots.
       #
       # `--test` asks the pin for the test image's packages as well (`fixtures`, whose programs the
-      # kernel's boot self-test runs, and `demos`, which the shell's check types at), and `base`
-      # puts them and the index that lists them in the `test` channel beside `rolling`, which is
-      # what the composer's `--test` reads. Their archives never enter `rolling`, so a published
-      # index cannot name a package no release image carries.
+      # kernel's boot self-test runs, `demos`, which the shell's check types at, and one package per
+      # test recipe, which the test catalog vouches for and the check seeds its disk from), and
+      # `base` puts them and the index that lists them in the `test` channel beside `rolling`,
+      # which is what the composer's `--test` reads. Their archives never enter `rolling`, so a
+      # published index cannot name a package no release image carries.
       - name: Build the base packages at the pin into the repository
         run: helpers/packages.py base nife repository --triples ${{ matrix.triples }} --test
 
@@ -369,14 +370,15 @@ jobs:
       # type the shell's check at it (nife milestone 909's last line). `swish-check --composed`
       # boots the kernel and archive `base-image` just wrote and builds no image of its own.
       #
-      # The image's programs come from basalt's packages; the check's other inputs do not yet. It
-      # seeds the leg's disk with the pin's recipe packages and a few programs, and the composed
-      # test catalog lists those recipes; `base-image --from --test` builds their programs in this
-      # checkout and packs them (nifeos/nife#4371), and the seed reads this checkout's repository
-      # (`git ls-files`), which `base`'s staged copy lacks. nife asks for `base-image` to be the
-      # last build before the check for its architecture, so each architecture composes and checks
-      # before the next begins. `basalt-fetch` reads `build`'s repository for the lines that
-      # install from basalt.
+      # Every program the check runs comes from basalt's packages. The composer takes the test
+      # recipes' packages from the test channel too and lays them beside the image, and the check
+      # seeds the leg's disk from them (`run-by-path` and `run-by-path-std` carry the programs it
+      # runs by path), takes `jig` from the archive it boots and `rg` from `build`'s repository
+      # through `basalt-fetch`. Two inputs still come from this checkout: the kernel, which
+      # `base-image` builds (nife milestone 909's next step packages it), and the files `rg`
+      # searches (`git ls-files`), which `base`'s staged copy lacks. nife asks for `base-image` to
+      # be the last build before the check for its architecture, so each architecture composes and
+      # checks before the next begins.
       - name: Compose and boot the image from the repository, then type at its prompt
         working-directory: nife
         run: |
