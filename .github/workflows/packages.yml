@@ -349,11 +349,19 @@ jobs:
       - name: Build the base packages at the pin into the repository
         run: helpers/packages.py base nife repository --triples ${{ matrix.triples }} --test
 
+      # From nifeos/nife#4342 on, `base-image --test` also packs the pin's test recipes
+      # (`packages/*.recipe.toml`, `dialer` and the rest) from the programs built in the tree it
+      # runs in, and lists them in the composed catalog. `base` built in its own staged copy, so
+      # nothing in this checkout is built yet: `base-packages --test` builds those programs here
+      # first. The image's ramdisk still comes from the packages above, read with `--from`.
       - name: Compose and boot the image from the repository
         working-directory: nife
         run: |
           set -e
           for arch in ${{ matrix.arches }}; do
+            echo "::group::build the test recipes' programs for $arch in this checkout"
+            cargo xtask base-packages "$arch" --test
+            echo "::endgroup::"
             echo "::group::compose and boot $arch"
             cargo xtask base-image "$arch" \
               --from "$GITHUB_WORKSPACE/repository/test/targets" \
