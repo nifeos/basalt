@@ -759,6 +759,17 @@ def release_packages(image, owners):
     return {owners[program] for program in image["programs"]}
 
 
+def base_channels(name, release, test):
+    """The channels a base package named `name` goes to: a release package to `CHANNEL`, and to
+    `TEST_CHANNEL` too when `test`; a test package to `TEST_CHANNEL` only. A test package in a
+    build without `test` fails it, since a release build must not pack one. Name: provisional."""
+    if name in release:
+        return [CHANNEL, TEST_CHANNEL] if test else [CHANNEL]
+    if not test:
+        fail(f"`{name}`: a test package in a release build; pass --test")
+    return [TEST_CHANNEL]
+
+
 def build_base(nife, repository, triples, test=False):
     """Build the base packages at the pinned nife commit and lay them out as the repository.
 
@@ -811,19 +822,16 @@ def build_base(nife, repository, triples, test=False):
                 fail(f"{package.name}: not `{recipe['name']}-<name>{suffix}`; was it built at another version?")
             name = stem[: -len(suffix)]
             line = f"{stem} sha256:{sha256(package)}\n"
-            if name not in release:
-                if not test:
-                    fail(f"{package.name}: a test package in a release build; pass --test")
-                shutil.copyfile(package, test_targets / package.name)
-                test_lines.append(line)
-                archive = test_source_dir / f"{name}-{recipe['version']}-source.tar.gz"
-            else:
+            channels = base_channels(name, release, test)
+            if CHANNEL in channels:
                 shutil.copyfile(package, targets / package.name)
                 lines.append(line)
-                if test:
-                    shutil.copyfile(package, test_targets / package.name)
-                    test_lines.append(line)
-                archive = source_dir / f"{name}-{recipe['version']}-source.tar.gz"
+            if TEST_CHANNEL in channels:
+                shutil.copyfile(package, test_targets / package.name)
+                test_lines.append(line)
+            # A release package's source sits with the release; a test package's with the test channel.
+            sources = source_dir if CHANNEL in channels else test_source_dir
+            archive = sources / f"{name}-{recipe['version']}-source.tar.gz"
             source_archive_base(recipe, recipe_path, name, image_path, nife, checkout, archive)
         print(f"packages: {len(built)} base packages for {arch}")
     (metadata / "stand-in-index").write_text("".join(lines))

@@ -7,8 +7,11 @@ test channel), and any other package a test build packs goes to the test channel
 Name: provisional, as is the file's name.
 """
 
+import contextlib
+import io
 import pathlib
 import sys
+import tempfile
 import unittest
 
 HELPERS = pathlib.Path(__file__).resolve().parent.parent
@@ -36,6 +39,48 @@ class ReleasePackages(unittest.TestCase):
         image = {"programs": ["ls", "cat"]}
         owners = {"ls": "core-tools", "cat": "core-tools"}
         self.assertEqual(packages.release_packages(image, owners), {"core-tools"})
+
+
+class BaseChannels(unittest.TestCase):
+    RELEASE = {"swish", "jig"}
+
+    def test_a_release_package_goes_to_rolling_and_to_test_in_a_test_build(self):
+        self.assertEqual(packages.base_channels("swish", self.RELEASE, test=True),
+                         [packages.CHANNEL, packages.TEST_CHANNEL])
+
+    def test_a_release_package_goes_to_rolling_alone_in_a_release_build(self):
+        self.assertEqual(
+            packages.base_channels("swish", self.RELEASE, test=False), [packages.CHANNEL]
+        )
+
+    def test_a_test_package_goes_to_the_test_channel_only(self):
+        self.assertEqual(packages.base_channels("demos", self.RELEASE, test=True),
+                         [packages.TEST_CHANNEL])
+
+    def test_a_test_package_fails_a_release_build(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            packages.base_channels("fixtures", self.RELEASE, test=False)
+
+
+class ReadBaseImage(unittest.TestCase):
+    """`release_packages` fed from a pin-shaped tree, so the owner parsing is covered too."""
+
+    def test_owners_come_from_the_package_definitions(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = pathlib.Path(d)
+            (nife / "packages").mkdir()
+            (nife / "packages" / "base-image.toml").write_text(
+                'version = "0.1.0"\nprograms = ["swish", "ls", "cat"]\n')
+            (nife / "packages" / "shell.package.toml").write_text(
+                'name = "shell"\nprograms = ["swish"]\n')
+            (nife / "packages" / "core-tools.package.toml").write_text(
+                'name = "core-tools"\nprograms = ["ls", "cat"]\n')
+            (nife / "packages" / "demos.package.toml").write_text(
+                'name = "demos"\nprograms = ["least_authority_demo"]\n')
+            (nife / "packages" / "fixtures.package.toml").write_text('name = "fixtures"\n')
+            recipe = {"base": {"image": "packages/base-image.toml"}}
+            image, _, owners = packages.read_base_image(nife, recipe)
+            self.assertEqual(packages.release_packages(image, owners), {"shell", "core-tools"})
 
 
 if __name__ == "__main__":
