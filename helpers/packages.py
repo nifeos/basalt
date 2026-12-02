@@ -801,7 +801,7 @@ def recipe_stems(nife, arch):
 def built_from(checkout):
     """The nife commit `checkout` is at, and the parsed `pins.toml`, which a source archive's
     `BUILT-FROM` note names. `checkout`, not the staged tree, which is `git archive`'s output and
-    has no repository to ask."""
+    has no repository to ask. Name: provisional."""
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=checkout, check=True, capture_output=True, text=True
     ).stdout.strip()

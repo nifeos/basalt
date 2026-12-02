@@ -125,7 +125,6 @@ class RecipeStems(unittest.TestCase):
             (pathlib.Path(d) / "packages").mkdir()
             self.assertEqual(packages.recipe_stems(pathlib.Path(d), "aarch64"), {})
 
-
     def test_a_recipe_without_a_name_or_version_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             nife = pathlib.Path(d)
@@ -201,6 +200,7 @@ class BuildBase(unittest.TestCase):
                 f'name = "{name}"\nversion = "{version}"\narchitecture = "aarch64"\n'
             )
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        git += ["-c", "commit.gpgsign=false"]
         subprocess.run(git + ["init", "-q"], cwd=nife, check=True)
         subprocess.run(git + ["add", "."], cwd=nife, check=True)
         subprocess.run(git + ["commit", "-qm", "pin"], cwd=nife, check=True)
