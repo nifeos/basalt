@@ -83,13 +83,10 @@ class ReadBaseImage(unittest.TestCase):
             self.assertEqual(packages.release_packages(image, owners), {"shell", "core-tools"})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RecipeStems(unittest.TestCase):
     """`recipe_stems` names the packages a pin's test recipes make, so `build_base` lays them in the
-    test channel instead of failing them as base packages at another version."""
+    test channel; read as base packages, a recipe at the base version would look for a
+    `packages/<name>.package.toml` that does not exist, and one at another version would fail."""
 
     def test_only_the_architectures_recipes_are_named(self):
         with tempfile.TemporaryDirectory() as d:
@@ -105,7 +102,40 @@ class RecipeStems(unittest.TestCase):
             self.assertEqual(list(stems), ["dialer-0.1.0-aarch64"])
             self.assertEqual(stems["dialer-0.1.0-aarch64"].name, "dialer.recipe.toml")
 
+    def test_a_recipe_named_after_a_base_package_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            nife = pathlib.Path(d)
+            (nife / "packages").mkdir()
+            (nife / "packages" / "shell.package.toml").write_text('name = "shell"\n')
+            (nife / "packages" / "shell.recipe.toml").write_text(
+                'name = "shell"\nversion = "0.1.0"\narchitecture = "aarch64"\n'
+            )
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                packages.recipe_stems(nife, "aarch64")
+
     def test_a_pin_with_no_recipes_names_none(self):
         with tempfile.TemporaryDirectory() as d:
             (pathlib.Path(d) / "packages").mkdir()
             self.assertEqual(packages.recipe_stems(pathlib.Path(d), "aarch64"), {})
+
+
+DIALER_STEMS = {"dialer-0.1.0-aarch64": pathlib.Path("dialer.recipe.toml")}
+
+
+class RecipeChannels(unittest.TestCase):
+    def test_a_test_recipes_package_goes_to_the_test_channel_only(self):
+        self.assertEqual(
+            packages.test_recipe_channels("dialer-0.1.0-aarch64", DIALER_STEMS, test=True),
+            [packages.TEST_CHANNEL],
+        )
+
+    def test_a_base_package_is_left_to_base_channels(self):
+        self.assertIsNone(packages.test_recipe_channels("shell-0.1.0-aarch64", DIALER_STEMS, test=True))
+
+    def test_a_test_recipes_package_fails_a_release_build(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            packages.test_recipe_channels("dialer-0.1.0-aarch64", DIALER_STEMS, test=False)
+
+
+if __name__ == "__main__":
+    unittest.main()
