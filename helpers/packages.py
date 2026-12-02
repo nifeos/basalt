@@ -109,9 +109,6 @@ CHANNEL = "rolling"
 # carries (`fixtures`, and `demos` for the shell's check). `publish` serves `CHANNEL` only, so a
 # test package cannot reach an index.
 TEST_CHANNEL = "test"
-# The package the pin's `--test` always adds (nife's `base_image::TEST_PACKAGE`). Any other package
-# a test build adds is told apart the same way: no program of the image definition is in it.
-TEST_PACKAGE = "fixtures"
 
 
 def fail(message):
@@ -755,6 +752,13 @@ def base_recipe():
     return found[0]
 
 
+def release_packages(image, owners):
+    """The packages a release image carries: the owner of each program in the pin's image
+    definition. Anything else a `--test` build packs (`fixtures`, `demos`) is a test package, and
+    goes to `TEST_CHANNEL` only."""
+    return {owners[program] for program in image["programs"]}
+
+
 def build_base(nife, repository, triples, test=False):
     """Build the base packages at the pinned nife commit and lay them out as the repository.
 
@@ -772,8 +776,7 @@ def build_base(nife, repository, triples, test=False):
     checkout = nife.resolve()
     nife = stage_nife(checkout)
     image, image_path, owners = read_base_image(nife, recipe)
-    # The packages a release image carries; anything else `--test` builds is a test package.
-    release = {owners[program] for program in image["programs"]}
+    release = release_packages(image, owners)
     if image["version"] != recipe["version"]:
         fail(
             f"{recipe_path.relative_to(BASALT)}: version {recipe['version']}, but the pinned "
@@ -1071,7 +1074,7 @@ def main():
     base.add_argument("repository", type=pathlib.Path)
     base.add_argument("--triples", nargs="+", default=TRIPLES)
     base.add_argument("--test", action="store_true",
-                      help=f"ask the pin for the `{TEST_PACKAGE}` package too, into the {TEST_CHANNEL} channel")
+                      help=f"ask the pin for its test image's packages too, into the {TEST_CHANNEL} channel")
     p = sub.add_parser("publish")
     p.add_argument("repository", type=pathlib.Path)
     p.add_argument("site", type=pathlib.Path)

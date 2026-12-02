@@ -19,8 +19,9 @@
 # `composed` is the other half of nife milestone 909 (basalt composes the bootable image from its
 # packages): it builds the base packages at the pin with `helpers/packages.py base`, so basalt's own
 # packages are what enter the image, and then composes each architecture's kernel and initial
-# ramdisk from them with the pin's `cargo xtask base-image` and boots it. No binary in the image's
-# ramdisk came from nife's tree build. Its two boots are required checks (see CONTRIBUTING.md);
+# ramdisk from them with the pin's `cargo xtask base-image`, boots it, and types the pin's shell
+# check (`script/swish-check --composed`) at its prompt. No binary in the image's ramdisk came from
+# nife's tree build. Its two boots are required checks (see CONTRIBUTING.md);
 # their names are provisional.
 #
 # Nothing here publishes. A run on main that passes every job starts publish.yml, a workflow of its
@@ -336,6 +337,16 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
+      # `build`'s repository, which the shell's check installs basalt's packages from at the prompt
+      # (`jig install rg` and the rest), as `install` does. Beside `repository`, not in it: that
+      # directory holds the base packages this job builds. Fetched first, so a missing artifact fails
+      # before the build rather than after it.
+      - name: Fetch the repository the check installs from
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: repository
+          path: fetched
+
       # The base packages are built here, not taken from `build`'s artifact: the repository that
       # job lays out carries the recipes' packages and no base ones, and the composed image's
       # catalog must vouch for exactly the packages the pin's composer reads. `base` is the one
@@ -350,15 +361,6 @@ jobs:
       # index cannot name a package no release image carries.
       - name: Build the base packages at the pin into the repository
         run: helpers/packages.py base nife repository --triples ${{ matrix.triples }} --test
-
-      # `build`'s repository, which the shell's check installs basalt's packages from at the prompt
-      # (`jig install rg` and the rest), as `install` does. Beside `repository`, not in it: that
-      # directory holds the base packages this job built.
-      - name: Fetch the repository the check installs from
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: repository
-          path: fetched
 
       # After each boot, the shell's check on the same composed image (nife milestone 909's last
       # line): `swish-check --composed` boots the kernel and archive `base-image` just wrote and
