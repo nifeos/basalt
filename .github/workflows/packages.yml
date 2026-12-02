@@ -272,9 +272,10 @@ jobs:
     # Runs whatever its needs concluded, and fails in its first step unless both passed.
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.runner }}
-    # Three composed boots (a 180-second watch cap each) and building the base packages for two
-    # architectures on one leg. `install` and `build` take 60; this builds and boots more.
-    timeout-minutes: 90
+    # Three composed boots (a 180-second watch cap each), building the base packages for two
+    # architectures on one leg, and the shell's check on each composed image. `install` and
+    # `build` take 60 for the check on the tree's image; this builds and boots more.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -349,16 +350,36 @@ jobs:
       - name: Build the base packages at the pin into the repository
         run: helpers/packages.py base nife repository --triples ${{ matrix.triples }} --test
 
-      - name: Compose and boot the image from the repository
+      # `build`'s repository, which the shell's check installs basalt's packages from at the prompt
+      # (`jig install rg` and the rest), as `install` does. Beside `repository`, not in it: that
+      # directory holds the base packages this job built.
+      - name: Fetch the repository the check installs from
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: repository
+          path: fetched
+
+      # After each boot, the shell's check on the same composed image (nife milestone 909's last
+      # line): `swish-check --composed` boots the kernel and archive `base-image` just wrote and
+      # builds no image of its own. The pin's `std_exerciser` is in the composed `fixtures` package,
+      # and `basalt-fetch` reads `build`'s repository for the lines that install from basalt.
+      - name: Compose and boot the image from the repository, then type at its prompt
         working-directory: nife
         run: |
           set -e
+          export NIFE_BASALT_REPOSITORY="$GITHUB_WORKSPACE/fetched"
           for arch in ${{ matrix.arches }}; do
             echo "::group::compose and boot $arch"
             cargo xtask base-image "$arch" \
               --from "$GITHUB_WORKSPACE/repository/test/targets" \
               --catalog "$GITHUB_WORKSPACE/repository/test/metadata/stand-in-index" \
               --test --boot
+            echo "::endgroup::"
+          done
+          cargo xtask basalt-fetch
+          for arch in ${{ matrix.arches }}; do
+            echo "::group::the shell's check on the composed $arch image"
+            script/swish-check --arch "$arch" --composed
             echo "::endgroup::"
           done
 
