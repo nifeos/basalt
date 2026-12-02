@@ -21,8 +21,9 @@
 # packages are what enter the image, and then composes each architecture's kernel and initial
 # ramdisk from them with the pin's `cargo xtask base-image`, boots it, and types the pin's shell
 # check (`script/swish-check --composed`) at its prompt. No binary in the image's ramdisk came from
-# nife's tree build. Its two boots are required checks (see CONTRIBUTING.md);
-# their names are provisional.
+# nife's tree build; the kernel is still built from the pin's crates, and the check's disk seed and
+# test recipes are built in the job's own checkout. Its two boots are required checks (see
+# CONTRIBUTING.md); their names are provisional.
 #
 # Nothing here publishes. A run on main that passes every job starts publish.yml, a workflow of its
 # own, which puts the packages on a Release and the index on Pages and the second address. It is
@@ -273,9 +274,10 @@ jobs:
     # Runs whatever its needs concluded, and fails in its first step unless both passed.
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.runner }}
-    # Three composed boots (a 180-second watch cap each), building the base packages for two
-    # architectures on one leg, and the shell's check on each composed image. `install` and
-    # `build` take 60 for the check on the tree's image; this builds and boots more.
+    # Three composed boots (a 180-second watch cap each), building the base packages twice for two
+    # architectures on one leg (once staged by `base`, once in the checkout for the check), and the
+    # shell's check on each composed image. `install` and `build` take 60 for the check on the
+    # tree's image; this builds and boots more.
     timeout-minutes: 150
     strategy:
       fail-fast: false
@@ -362,25 +364,36 @@ jobs:
       - name: Build the base packages at the pin into the repository
         run: helpers/packages.py base nife repository --triples ${{ matrix.triples }} --test
 
-      # After each boot, the shell's check on the same composed image (nife milestone 909's last
-      # line): `swish-check --composed` boots the kernel and archive `base-image` just wrote and
-      # builds no image of its own. The pin's `std_exerciser` is in the composed `fixtures` package,
-      # and `basalt-fetch` reads `build`'s repository for the lines that install from basalt.
+      # Then, one architecture at a time, compose the image from the test channel, boot it, and
+      # type the shell's check at it (nife milestone 909's last line). `swish-check --composed`
+      # boots the kernel and archive `base-image` just wrote and builds no image of its own.
+      #
+      # The image's programs come from basalt's packages; the check's other inputs do not. It seeds
+      # the leg's disk with the pin's recipe packages and a few programs from this checkout's own
+      # build, and the composed test catalog lists those recipes, which `base-image --test` packs
+      # from the programs built in this tree. `base` built in its staged copy, not here, and that
+      # copy carries no repository, which the disk seed reads (`git ls-files`). So
+      # `base-packages --test` first builds the same programs in this checkout, a second build that
+      # leaves the image's own bytes to the packages above. nife asks for `base-image` to be the
+      # last build before the check for its architecture, so each architecture runs all three
+      # before the next begins. `basalt-fetch` reads `build`'s repository for the lines that
+      # install from basalt.
       - name: Compose and boot the image from the repository, then type at its prompt
         working-directory: nife
         run: |
           set -e
           export NIFE_BASALT_REPOSITORY="$GITHUB_WORKSPACE/fetched"
+          cargo xtask basalt-fetch
           for arch in ${{ matrix.arches }}; do
+            echo "::group::build the check's programs for $arch in this checkout"
+            cargo xtask base-packages "$arch" --test
+            echo "::endgroup::"
             echo "::group::compose and boot $arch"
             cargo xtask base-image "$arch" \
               --from "$GITHUB_WORKSPACE/repository/test/targets" \
               --catalog "$GITHUB_WORKSPACE/repository/test/metadata/stand-in-index" \
               --test --boot
             echo "::endgroup::"
-          done
-          cargo xtask basalt-fetch
-          for arch in ${{ matrix.arches }}; do
             echo "::group::the shell's check on the composed $arch image"
             script/swish-check --arch "$arch" --composed
             echo "::endgroup::"
