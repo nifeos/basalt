@@ -94,11 +94,11 @@ does not know basalt exists.
   and initial ramdisk from them with the pin's `cargo xtask base-image <arch> --from
   repository/test/targets --catalog repository/test/metadata/stand-in-index --test --boot`, and
   types the pin's shell check (`script/swish-check --arch <arch> --composed`) at the composed
-  image's prompt. No binary in the ramdisk comes from nife's tree build; the kernel is built from
-  the pin's crates, and the check's disk seed and test recipes from the job's own checkout.
-  `--test` is what carries the packages no release image holds (`fixtures`, which the kernel's
-  boot self-test runs, and `demos`, which the shell's check types at), and they land in the `test`
-  channel beside `rolling`, which `publish` never serves. Its two composed checks are required;
+  image's prompt. No binary in the ramdisk comes from nife's tree build, and neither do the check's
+  disk seed and test recipes. The kernel, and on x86_64 the UEFI loader, are built from the pin's
+  crates. `--test` is what carries the packages no release image holds: `fixtures`, which the
+  kernel's boot self-test runs, `demos`, which the shell's check types at, and one per test recipe.
+  They land in the `test` channel beside `rolling`, which `publish` never serves. Its two composed checks are required;
   the check names are provisional.
 - [`publish`](.github/workflows/publish.yml), a workflow of its own, runs once a `packages` run on
   `main` has passed every job: the packages go on a GitHub Release and the index on GitHub Pages
@@ -251,8 +251,8 @@ commit=e2ee497174609a23288898a355c933d639dda53c
 - **The composed image's kernel is built in nife's checkout.** The image's programs, the test
   recipes' packages its catalog vouches for, and the programs the shell's check seeds its disk with
   all come from basalt's packages, with `jig` read from the image's own archive. The job's nife
-  checkout still builds the kernel, with the trust root it carries, and on x86_64 the UEFI loader.
-  Home: nife milestone 909's next step, which packages both.
+  checkout still builds the kernel, with the trust root it carries, and on x86_64 the UEFI loader
+  around it. Home: nife milestone 909's next step, which packages the kernel.
 
 - **Nothing is published until calef's steps above are done.** Until then the repository lives
   only as a workflow artifact, and the check serves it from nife's test index host.
