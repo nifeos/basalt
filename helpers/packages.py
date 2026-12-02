@@ -78,8 +78,9 @@ own: the membership is the pinned checkout's `packages/<name>.package.toml` file
 its `packages/base-image.toml` (nife milestone 909). One `cargo xtask base-packages <arch>` per
 architecture builds and packs them with that commit's own producer, and this verb lays the packages
 and their source archives out as the repository `build` writes. `--test` passes the pin's `--test`,
-which adds the `fixtures` package: the kernel's boot self-test runs it and no release image carries
-it, so its archive and its index line go to a `test` channel beside `rolling`, never into it.
+which adds the `fixtures` package (the kernel's boot self-test runs it) and `demos` (the shell's
+check types at it). No release image carries them, so their archives and index lines go to a `test`
+channel beside `rolling`, never into it.
 
 Name and interface provisional.
 """
@@ -104,10 +105,12 @@ BASALT = pathlib.Path(__file__).resolve().parent.parent
 USER_AGENT = "basalt-packages (https://github.com/nifeos/basalt)"
 TRIPLES = ["aarch64-unknown-nife", "riscv64-unknown-nife", "x86_64-unknown-nife"]
 CHANNEL = "rolling"
-# The channel a composed boot check reads: the base packages plus `fixtures`, which no release
-# image carries. `publish` serves `CHANNEL` only, so a test package cannot reach an index.
+# The channel a composed boot check reads: the base packages plus the ones only a test image
+# carries (`fixtures`, and `demos` for the shell's check). `publish` serves `CHANNEL` only, so a
+# test package cannot reach an index.
 TEST_CHANNEL = "test"
-# The package only a test image carries (nife's `base_image::TEST_PACKAGE`).
+# The package the pin's `--test` always adds (nife's `base_image::TEST_PACKAGE`). Any other package
+# a test build adds is told apart the same way: no program of the image definition is in it.
 TEST_PACKAGE = "fixtures"
 
 
@@ -758,8 +761,9 @@ def build_base(nife, repository, triples, test=False):
     One `cargo xtask base-packages <arch> [--test]` per architecture, which builds the programs and
     packs one `.nifepkg` per base package with that commit's own producer. The packages and their
     source archives land where `build` puts them, so `publish` serves the base beside every other
-    package. `test` asks the pin for the `fixtures` package too and lays that one, and the index
-    that lists it, in `TEST_CHANNEL` beside `rolling`: a composed boot check reads that channel, and
+    package. `test` asks the pin for its test image's packages too (`fixtures`, and any other package
+    owning no program of the image definition) and lays those, and the index that lists them, in
+    `TEST_CHANNEL` beside `rolling`: a composed boot check reads that channel, and
     an index `publish` serves never names a package a release image does not carry. Composing the
     image is `cargo xtask base-image <arch> --from <repository> --catalog <index>`, run by the job
     that boots it, so this verb stays a package build."""
@@ -767,7 +771,9 @@ def build_base(nife, repository, triples, test=False):
     check()
     checkout = nife.resolve()
     nife = stage_nife(checkout)
-    image, image_path, _ = read_base_image(nife, recipe)
+    image, image_path, owners = read_base_image(nife, recipe)
+    # The packages a release image carries; anything else `--test` builds is a test package.
+    release = {owners[program] for program in image["programs"]}
     if image["version"] != recipe["version"]:
         fail(
             f"{recipe_path.relative_to(BASALT)}: version {recipe['version']}, but the pinned "
@@ -802,7 +808,7 @@ def build_base(nife, repository, triples, test=False):
                 fail(f"{package.name}: not `{recipe['name']}-<name>{suffix}`; was it built at another version?")
             name = stem[: -len(suffix)]
             line = f"{stem} sha256:{sha256(package)}\n"
-            if name == TEST_PACKAGE:
+            if name not in release:
                 if not test:
                     fail(f"{package.name}: a test package in a release build; pass --test")
                 shutil.copyfile(package, test_targets / package.name)

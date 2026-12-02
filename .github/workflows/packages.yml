@@ -343,10 +343,11 @@ jobs:
       # and the `<stem> sha256:<digest>` index where `--from` and `--catalog` read them. One
       # runner builds only the arches it boots.
       #
-      # `--test` asks the pin for the `fixtures` package as well, and `base` puts it and the index
-      # that lists it in the `test` channel beside `rolling`, which is what the composer's `--test`
-      # reads: the kernel's boot self-test runs two of that package's programs. Its archive never
-      # enters `rolling`, so a published index cannot name a package no release image carries.
+      # `--test` asks the pin for the test image's packages as well (`fixtures`, whose programs the
+      # kernel's boot self-test runs, and `demos`, which the shell's check types at), and `base`
+      # puts them and the index that lists them in the `test` channel beside `rolling`, which is
+      # what the composer's `--test` reads. Their archives never enter `rolling`, so a published
+      # index cannot name a package no release image carries.
       - name: Build the base packages at the pin into the repository
         run: helpers/packages.py base nife repository --triples ${{ matrix.triples }} --test
 
