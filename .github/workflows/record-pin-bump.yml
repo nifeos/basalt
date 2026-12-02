@@ -16,7 +16,7 @@
 # **A proposal, not a push.** Like the nife pin bump (`pin-bump.yml`), the bump lands as a pull
 # request on one branch, `pin/record`, force-pushed on each run so there is only ever one open, and
 # the required checks run on it. Unlike that one, this run does not arm auto-merge: a person or an
-# agent merges it. The gate and `packages` check nothing about the record, so their green says
+# agent merges it or arms it. The gate and `packages` check nothing about the record, so their green says
 # only that the rest of basalt is unchanged, and a merge to main still publishes a Release.
 #
 # **Which identity.** The same as the nife pin bump, for the same reasons: with the automation App's
@@ -174,7 +174,8 @@ jobs:
           \`pins.toml\`, and the workflow refuses any other change before it pushes.
 
           This branch is force-pushed on every run, so it always proposes the record's newest main.
-          Auto-merge is not armed; merge it by hand."
+          This workflow does not arm auto-merge. A person or an agent merges it or arms it; once armed, it
+          merges when every required check passes, nife's main reading this pin among them."
           existing="$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --title "$title" --body "$body"
