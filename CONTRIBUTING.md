@@ -51,8 +51,8 @@ These checks are required before anything merges into `main`:
 | boots the image it composed (composed-x86_64) | the same on x86_64 |
 | rebuild the packages independently | the packages build a second time, on an independent path |
 | the two builds are byte-identical | both builds gave the same bytes |
-| hold / architect hold | no hold label is on the pull request, and no `Held on` line names an unmerged one |
-| nife's main reads the pinned record | nife's record-reading checks pass against the record commit the pull request pins |
+| hold / architect hold | `held-by-lane` is off, `needs-architect` is off or answered by `architect-ruled`, and no `Held on` line in the body names an unmerged pull request |
+| nife's main reads the pinned record | when the `[record]` pin moves or this check changes, nife main's record-reading lint sections, except those that run a cargo build, pass against the pinned record; otherwise it passes without checking |
 
 Two more legs of the install job, `jig installs them (rg-threads-aarch64-riscv64)` and `jig
 installs them (rg-threads-x86_64)`, run nife's `rg-threads` rows on the same packages: `rg` walking
