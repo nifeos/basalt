@@ -111,16 +111,20 @@ class Signing(unittest.TestCase):
             config.write_text("[user]\n\tname = a\n\temail = a@example.invalid\n"
                               "[commit]\n\tgpgsign = true\n"
                               "[gpg]\n\tformat = openpgp\n\tprogram = false\n")
-            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(config),
-                                              "GIT_CONFIG_NOSYSTEM": "1"}):
+            # Nothing else of the caller's git environment reaches the test.
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env |= {"GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1", "HOME": d,
+                    "LC_ALL": "C"}
+            with mock.patch.dict(os.environ, env, clear=True):
                 nife, record = top / "nife", top / "record"
                 for tree in (nife, record):
                     git("init", "-q", "-b", "main", str(tree))
                     git("-C", str(tree), "-c", "commit.gpgsign=false", "commit", "-q",
                         "--allow-empty", "-m", "a tree")
                     # The configuration does refuse an ordinary commit.
-                    with self.assertRaises(subprocess.CalledProcessError):
+                    with self.assertRaises(subprocess.CalledProcessError) as refused:
                         git("-C", str(tree), "commit", "-q", "--allow-empty", "-m", "signed")
+                    self.assertIn("failed to sign", refused.exception.stderr)
                 head = git("-C", str(record), "rev-parse", "HEAD")
                 manifest = top / "pins.toml"
                 manifest.write_text("[record]\n"
