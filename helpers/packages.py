@@ -689,13 +689,27 @@ def upstream_files(recipe):
     return files
 
 
+def base_package(path):
+    """The base package `path` defines, a `packages/*.package.toml` of the pin. One with no `name`
+    is refused here, by file. Name: provisional."""
+    try:
+        package = tomllib.loads(path.read_text())
+    except tomllib.TOMLDecodeError as e:
+        fail(f"{path.name}: {e}")
+    if "name" not in package:
+        fail(f"{path.name}: the `name` key is missing")
+    if not isinstance(package["name"], str):
+        fail(f"{path.name}: the `name` key is not a string")
+    return package
+
+
 def read_base_image(nife, recipe):
     """The pinned checkout's image definition, and the package that owns each program in it."""
     image_path = nife / recipe["base"]["image"]
     image = tomllib.loads(image_path.read_text())
     owners = {}
     for path in sorted((nife / "packages").glob("*.package.toml")):
-        package = tomllib.loads(path.read_text())
+        package = base_package(path)
         for program in package.get("programs", []):
             if program in owners:
                 fail(f"`{program}` is declared by packages `{owners[program]}` and `{package['name']}`")
@@ -774,7 +788,7 @@ def recipe_stems(nife, arch):
     `TEST_CHANNEL` only. Name: provisional."""
     # The `name` key, as `read_base_image` reads it: a file's name need not be its package's.
     packages = {
-        tomllib.loads(p.read_text())["name"] for p in (nife / "packages").glob("*.package.toml")
+        base_package(p)["name"] for p in sorted((nife / "packages").glob("*.package.toml"))
     }
     stems = {}
     for path in sorted((nife / "packages").glob("*.recipe.toml")):
