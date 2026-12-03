@@ -293,10 +293,7 @@ commit=e2ee497174609a23288898a355c933d639dda53c
 - **The system test runs a second time for every pin.** nife's merge queue already ran it on the
   same commit. That is the price of the gate existing here before a split needs it here.
 - **The bumps depend on the automation App.** Each mints an installation token from the secrets
-  `AUTOMATION_APP_ID` and `AUTOMATION_APP_KEY`. Without them the record bump fails before it pushes,
-  and the nife bump falls back to `github.token`, which
-  starts no workflow (the bump then starts the gate itself) and cannot open a pull request unless
-  "Allow GitHub Actions to create and approve pull requests" is on.
+  `AUTOMATION_APP_ID` and `AUTOMATION_APP_KEY`, and without them fails before it pushes.
 - **`main` has required checks and no merge queue.** The seven checks CONTRIBUTING.md lists must
   pass on a pull request, and the bump's pull request is merged by a person.
 - **GitHub suspends scheduled workflows after 60 days with no activity in the repository.** A bump
