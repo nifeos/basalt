@@ -112,11 +112,16 @@ class NoCacheAnywhere(unittest.TestCase):
         for job in [
             ("publish.yml", "publish"),
             ("recipe-build.yml", "propose"),
-            ("pin-bump.yml", "propose"),
             ("codeql.yml", "analyze"),
         ]:
             self.assertIn(job, seen)
         self.assertNotIn(("recipe-build.yml", "build"), seen)
+        # Its writes go through the App's token, so its own token stays read-only.
+        self.assertNotIn(("pin-bump.yml", "propose"), seen)
+
+    def test_a_job_inherits_the_workflows_write_permission(self):
+        text = "permissions:\n  contents: write\njobs:\n  one:\n    steps:\n"
+        self.assertEqual([privileged for _, _, privileged in jobs(text)], [True])
 
     def test_the_pattern_catches_a_cache(self):
         for line in [
