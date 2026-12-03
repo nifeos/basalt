@@ -175,20 +175,20 @@ jobs:
           # runs: nife split `swish-check-aarch64-riscv64` into one row per architecture, and the
           # step below runs the combined row instead when the pinned nife still has it.
           - row: swish-check-aarch64-riscv64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
             checks: swish-check-aarch64 swish-check-riscv64
             combined: swish-check-aarch64-riscv64
           - row: swish-check-x86_64
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             checks: swish-check-x86_64
             combined: swish-check-x86_64
           # The two `rg-threads` legs are not required checks.
           - row: rg-threads-aarch64-riscv64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
             checks: rg-threads-aarch64-riscv64
             combined: rg-threads-aarch64-riscv64
           - row: rg-threads-x86_64
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             checks: rg-threads-x86_64
             combined: rg-threads-x86_64
     steps:
@@ -235,7 +235,7 @@ jobs:
 
       # nife's own recipe for KVM on a hosted runner; the x86_64 leg takes it when it can.
       - name: Open /dev/kvm to the runner user
-        if: matrix.runner == 'ubuntu-24.04'
+        if: matrix.runner == 'ubuntu-26.04'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -285,11 +285,11 @@ jobs:
       matrix:
         include:
           - row: composed-aarch64-riscv64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-26.04-arm
             triples: aarch64-unknown-nife riscv64-unknown-nife
             arches: aarch64 riscv64
           - row: composed-x86_64
-            runner: ubuntu-24.04
+            runner: ubuntu-26.04
             triples: x86_64-unknown-nife
             arches: x86_64
     steps:
@@ -333,7 +333,7 @@ jobs:
 
       # nife's own recipe for KVM on a hosted runner; the x86_64 leg takes it when it can.
       - name: Open /dev/kvm to the runner user
-        if: matrix.runner == 'ubuntu-24.04'
+        if: matrix.runner == 'ubuntu-26.04'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules

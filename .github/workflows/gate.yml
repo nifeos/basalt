@@ -40,7 +40,11 @@ concurrency:
 jobs:
   nife:
     name: nife at its pin (image build and system test, three architectures)
-    runs-on: ubuntu-24.04-arm
+    # ubuntu-26.04, as nife's own CI: its C library contract needs clang 20 or later
+    # (`-mabi=aapcs-soft` is clang 19's, the predefined `__UINT64_C` is clang 20's), and the
+    # 24.04 image's default clang is 18. The same holds for the composed and install legs of
+    # packages.yml, which moved with this job.
+    runs-on: ubuntu-26.04-arm
     # nife's own budget for this check is 25 minutes with a warm cache. Every run here builds QEMU
     # from source and the whole tree with no Rust cache, so the ceiling is wider; it is a runaway
     # guard, not an estimate.
