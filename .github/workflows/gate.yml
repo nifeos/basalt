@@ -40,7 +40,9 @@ concurrency:
 jobs:
   nife:
     name: nife at its pin (image build and system test, three architectures)
-    runs-on: ubuntu-24.04-arm
+    # ubuntu-26.04, as nife's own CI: its C library contract needs a clang that knows
+    # `-mabi=aapcs-soft`, and the 24.04 image's clang is 18, which refuses it.
+    runs-on: ubuntu-26.04-arm
     # nife's own budget for this check is 25 minutes with a warm cache. Every run here builds QEMU
     # from source and the whole tree with no Rust cache, so the ceiling is wider; it is a runaway
     # guard, not an estimate.
