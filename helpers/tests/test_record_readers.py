@@ -5,11 +5,16 @@ helpers/lint-no-cargo.awk, and helpers that reach the record directly, through a
 a shell helper, or not at all.
 """
 
+import contextlib
+import io
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import record_readers
@@ -84,6 +89,64 @@ class Selection(unittest.TestCase):
         (self.nife / "script" / "lint").write_text('echo "==> only code"\ntrue\n')
         with self.assertRaises(SystemExit):
             record_readers.sections(self.nife)
+
+
+class Signing(unittest.TestCase):
+    """`check` commits the proposed pins to a scratch repository, unsigned whatever the caller's own
+    git configuration asks for."""
+
+    def test_check_never_signs_its_scratch_commit(self):
+        with tempfile.TemporaryDirectory() as d:
+            top = pathlib.Path(d)
+            scratch = top / "scratch"
+            scratch.mkdir()
+
+            def git(*args):
+                return subprocess.run(["git", *args], check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            # A configuration that signs every commit, with a program that cannot: a commit that
+            # is asked to sign fails.
+            config = top / "gitconfig"
+            config.write_text("[user]\n\tname = a\n\temail = a@example.invalid\n"
+                              "[commit]\n\tgpgsign = true\n"
+                              "[gpg]\n\tformat = openpgp\n\tprogram = false\n")
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(config),
+                                              "GIT_CONFIG_NOSYSTEM": "1"}):
+                nife, record = top / "nife", top / "record"
+                for tree in (nife, record):
+                    git("init", "-q", "-b", "main", str(tree))
+                    git("-C", str(tree), "-c", "commit.gpgsign=false", "commit", "-q",
+                        "--allow-empty", "-m", "a tree")
+                    # The configuration does refuse an ordinary commit.
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        git("-C", str(tree), "commit", "-q", "--allow-empty", "-m", "signed")
+                head = git("-C", str(record), "rev-parse", "HEAD")
+                manifest = top / "pins.toml"
+                manifest.write_text("[record]\n"
+                                    'repository = "https://github.com/nifeos/record"\n'
+                                    f'commit = "{head}"\n')
+                for path, text in {
+                    "helpers/lint-no-cargo.awk": AWK,
+                    "helpers/record_root.py": f"print({head!r})\n",
+                    "script/lint": '#!/bin/sh\necho "==> reads the record"\n'
+                                   "python3 helpers/record_root.py --check\n",
+                }.items():
+                    p = nife / path
+                    p.parent.mkdir(exist_ok=True)
+                    p.write_text(text)
+                (nife / "script" / "lint").chmod(0o755)
+                out, err = io.StringIO(), io.StringIO()
+                with (mock.patch.object(record_readers, "MANIFEST", manifest),
+                      mock.patch.object(tempfile, "mkdtemp", return_value=str(scratch)),
+                      contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+                    try:
+                        status = record_readers.check(nife, record)
+                    except SystemExit:
+                        self.fail(err.getvalue())
+                self.assertEqual(status, 0, out.getvalue())
+                commit = git("-C", str(scratch / "basalt"), "cat-file", "commit", "main")
+                self.assertNotIn("gpgsig", commit)
 
 
 if __name__ == "__main__":

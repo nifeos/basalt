@@ -87,6 +87,39 @@ class ReadBaseImage(unittest.TestCase):
             self.assertEqual(packages.release_packages(image, owners), {"shell", "core-tools"})
 
 
+class BasePackageNames(unittest.TestCase):
+    """A package definition without a usable `name` is refused by file and key, by each reader."""
+
+    def refusal(self, text):
+        for read in (
+            lambda nife: packages.read_base_image(
+                nife, {"base": {"image": "packages/base-image.toml"}}
+            ),
+            lambda nife: packages.recipe_stems(nife, "aarch64"),
+        ):
+            with tempfile.TemporaryDirectory() as d:
+                nife = pathlib.Path(d)
+                (nife / "packages").mkdir()
+                (nife / "packages" / "base-image.toml").write_text('programs = ["swish"]\n')
+                (nife / "packages" / "shell.package.toml").write_text(text)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                    read(nife)
+                yield err.getvalue()
+
+    def test_a_missing_name_is_refused(self):
+        for message in self.refusal('programs = ["swish"]\n'):
+            self.assertIn("shell.package.toml: the `name` key is missing", message)
+
+    def test_a_name_that_is_not_a_string_is_refused(self):
+        for message in self.refusal('name = ["shell"]\nprograms = ["swish"]\n'):
+            self.assertIn("shell.package.toml: the `name` key is not a string", message)
+
+    def test_a_malformed_definition_is_refused_by_file(self):
+        for message in self.refusal('name = "shell\n'):
+            self.assertIn("packages: shell.package.toml: ", message)
+
+
 class RecipeStems(unittest.TestCase):
     """`recipe_stems` names the packages a pin's test recipes make, so `build_base` lays them in the
     test channel; read as base packages, a recipe at the base version would look for a
