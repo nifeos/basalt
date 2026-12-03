@@ -294,8 +294,9 @@ commit=e2ee497174609a23288898a355c933d639dda53c
   same commit. That is the price of the gate existing here before a split needs it here.
 - **The bumps depend on the automation App.** Each mints an installation token from the secrets
   `AUTOMATION_APP_ID` and `AUTOMATION_APP_KEY`, and without them fails before it pushes.
-- **`main` has required checks and no merge queue.** The seven checks CONTRIBUTING.md lists must
-  pass on a pull request, and the bump's pull request is merged by a person.
+- **`main` has required checks and no merge queue.** The checks CONTRIBUTING.md lists must
+  pass on a pull request. The nife bump arms auto-merge on itself; the record bump waits for a
+  person or an agent.
 - **GitHub suspends scheduled workflows after 60 days with no activity in the repository.** A bump
   pull request nobody merges is not activity.
 - **Every run builds QEMU from source, and the gate builds nife's tree cold**, because no job

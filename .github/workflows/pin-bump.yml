@@ -9,7 +9,7 @@
 # **Auto-merge, and why the gate is enough.** calef approved this on 2026-10-21 (UTC) to save a
 # daily click. The required checks are the review: nife's own system test at the new pin on
 # aarch64, riscv64 and x86_64, the `packages` builds that must come out byte-identical twice, the
-# `lint` job, the jig installs, and the two composed image boots. A merge to main publishes the
+# `lint` job, the jig installs, and the two composed image boots (CONTRIBUTING.md lists every one). A merge to main publishes the
 # index to Pages and the packages to a Release, so the run arms only a pull request it can vouch
 # for, and only when all of these hold:
 #   - the run is on main, and the pull request is `pin/nife` in this repository, opened by the
@@ -27,7 +27,7 @@
 # **Which identity.** The automation App's (`AUTOMATION_APP_ID`, `AUTOMATION_APP_KEY`), as an
 # installation token, so the pull request starts its own required checks and the merge it arms
 # starts `packages`. GitHub starts no workflow for a push or a pull request made with
-# `github.token`, so a bump made with it would be one that nothing checks and nothing can arm. A run
+# `github.token`, so a bump made with it would wait forever on checks that never start. A run
 # without the App's secrets therefore fails before it pushes, and names what is missing.
 #
 # **The bump carries the new digests.** A moved pin moves the packages, and a recipe records each

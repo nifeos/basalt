@@ -38,7 +38,7 @@ changes the license, needs a different patch or asks for more endowment is held 
 
 ## What the gates check
 
-Seven checks are required before anything merges into `main`:
+These checks are required before anything merges into `main`:
 
 | Check | What it proves |
 |---|---|
@@ -49,6 +49,10 @@ Seven checks are required before anything merges into `main`:
 | lint (recipes, ruff, typos) | every recipe names a license and its license files, ruff is clean on `helpers/*.py`, the helpers' tests pass, and typos is clean on the tree |
 | boots the image it composed (composed-aarch64-riscv64) | an image composed from basalt's own base packages reaches the prompt on aarch64 and riscv64 and passes the shell's check there |
 | boots the image it composed (composed-x86_64) | the same on x86_64 |
+| rebuild the packages independently | the packages build a second time, on an independent path |
+| the two builds are byte-identical | both builds gave the same bytes |
+| hold / architect hold | no hold label is on the pull request, and no `Held on` line names an unmerged one |
+| nife's main reads the pinned record | nife's record-reading checks pass against the record commit the pull request pins |
 
 Two more legs of the install job, `jig installs them (rg-threads-aarch64-riscv64)` and `jig
 installs them (rg-threads-x86_64)`, run nife's `rg-threads` rows on the same packages: `rg` walking
