@@ -27,6 +27,6 @@ package = "components"
 # Each package's SHA-256, checked by every build; `helpers/packages.py build <nife> <dir>
 # --update-digests` rewrites this table after a reviewed change.
 [package_digest]
-aarch64 = "sha256:a84ee1f1461b69bef84e221e7a48b9e4a1c3f1fdd3edab94e13821db8bff61b9"
-riscv64 = "sha256:5c4e813873d799d69d31ddbe4cd8c4afcce6c4318e152b0bab1ae8b859e0b59f"
-x86_64 = "sha256:cda96f466dc8ac3d05cdf2b143edbb1692eabe32070dc99e85f1604c97e53036"
+aarch64 = "sha256:15ef51aea5bb5d9aabf863a087903265942d8d57a086331c294320d2e64989b1"
+riscv64 = "sha256:11baa70eec669778aecbeac5ccd8d77689d877d9033ff82f17085ad6a2c7e20b"
+x86_64 = "sha256:97a4aa20f031e657795481c85f42eadbc760b45c5b729b16b27665cf3083cfd3"
