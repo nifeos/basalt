@@ -19,7 +19,7 @@
 //! Name provisional: the program and its output.
 
 use capability_manifest_note::{MANIFEST, OWNER, SUBTREE_GRANTS, VERBS};
-use grant_contract::{IndexStoreDeclaration, Manifest};
+use moho_abi::grant::{IndexStoreDeclaration, Manifest};
 use std::process::ExitCode;
 
 /// What one program's notes come to.
@@ -162,13 +162,13 @@ fn compare_manifests(served: &[u8], built: &[u8]) -> Verdict {
         configuration,
         entropy,
         network,
-        machine,
-        share,
+        machine_statistics,
+        job_budget,
         reboot,
         sync,
         installer,
         catalog,
-        indexes,
+        index_store,
         activation_directory,
         console_input,
         startup,
@@ -180,8 +180,12 @@ fn compare_manifests(served: &[u8], built: &[u8]) -> Verdict {
     flag("configuration", old.configuration, configuration);
     flag("entropy", old.entropy, entropy);
     flag("network", old.network, network);
-    flag("machine", old.machine, machine);
-    flag("share", old.share, share);
+    flag(
+        "machine_statistics",
+        old.machine_statistics,
+        machine_statistics,
+    );
+    flag("job_budget", old.job_budget, job_budget);
     flag("reboot", old.reboot, reboot);
     flag("sync", old.sync, sync);
     flag("installer", old.installer, installer);
@@ -208,9 +212,9 @@ fn compare_manifests(served: &[u8], built: &[u8]) -> Verdict {
     equal("output", output == old.output);
     equal("input", input == old.input);
     equal("startup", startup == old.startup);
-    match index_access(indexes).cmp(&index_access(old.indexes)) {
-        core::cmp::Ordering::Greater => held.push("its `indexes` access is wider".into()),
-        core::cmp::Ordering::Less => narrower.push("its `indexes` access is narrower".into()),
+    match index_access(index_store).cmp(&index_access(old.index_store)) {
+        core::cmp::Ordering::Greater => held.push("its `index_store` access is wider".into()),
+        core::cmp::Ordering::Less => narrower.push("its `index_store` access is narrower".into()),
         core::cmp::Ordering::Equal => {}
     }
     for zone in &new_zones {
@@ -300,7 +304,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use capability_manifest_note::{encode, encode_zoned, zoned_descriptor_bytes};
-    use grant_contract::*;
+    use moho_abi::grant::*;
 
     /// A program that asks for its output, its exit report, the clock and entropy: the served
     /// fixture. No index store, which no note may carry.
@@ -319,13 +323,13 @@ mod tests {
         configuration: false,
         entropy: true,
         network: false,
-        machine: false,
-        share: false,
+        machine_statistics: false,
+        job_budget: false,
         reboot: false,
         sync: false,
         installer: false,
         catalog: false,
-        indexes: IndexStoreDeclaration::Forbidden,
+        index_store: IndexStoreDeclaration::Forbidden,
         activation_directory: false,
         console_input: false,
         startup: StartupContract::Native,

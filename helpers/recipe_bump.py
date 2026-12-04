@@ -560,19 +560,19 @@ def release(name, version, sha256, results_file):
 def note_tool(nife):
     """Build the note comparison against `nife`'s crates and print the program's path.
 
-    The tool names `grant_contract` at the revision nife's capability_manifest_note names, so the
+    The tool names `moho_abi` at the revision nife's capability_manifest_note names, so the
     two agree on the Manifest type; that revision moves with the nife pin, so it is copied from the
     checkout here rather than kept in step by hand."""
     want = re.search(
-        r"^grant_contract = .*$",
+        r"^moho_abi = .*$",
         (pathlib.Path(nife) / "crates/capability_manifest_note/Cargo.toml").read_text(),
         re.MULTILINE,
     )
     if want is None:
-        fail("nife's capability_manifest_note names no grant_contract dependency")
+        fail("nife's capability_manifest_note names no moho_abi dependency")
     manifest = NOTE_TOOL / "Cargo.toml"
     text = manifest.read_text()
-    text = re.sub(r"^grant_contract = .*$", lambda _: want.group(0), text, flags=re.MULTILINE)
+    text = re.sub(r"^moho_abi = .*$", lambda _: want.group(0), text, flags=re.MULTILINE)
     manifest.write_text(text)
     target = NOTE_TOOL / "target"
     subprocess.run(
