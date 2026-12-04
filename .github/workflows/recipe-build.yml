@@ -151,7 +151,7 @@ jobs:
       - name: Build and test it against nife's crates at the pin
         id: tool
         run: |
-          set -e
+          set -eo pipefail
           tool="$(helpers/recipe_bump.py note-tool nife | tail -1)"
           cargo test --release --manifest-path tools/manifest_note_compare/Cargo.toml \
             --target-dir tools/manifest_note_compare/target
@@ -190,7 +190,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ needs.request.outputs.version }}
         run: |
-          set -e
+          set -eo pipefail
           echo "WORK=$RUNNER_TEMP/recipe-bump-work" >> "$GITHUB_ENV"
           helpers/recipe_bump.py plan "$RECIPE" ${INPUT_VERSION:+--version "$INPUT_VERSION"} | tee -a "$GITHUB_OUTPUT"
 
@@ -278,7 +278,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ needs.request.outputs.version }}
         run: |
-          set -e
+          set -eo pipefail
           { echo "RESULTS=$RUNNER_TEMP/results.json"; echo "WORK=$RUNNER_TEMP/recipe-bump-work"
             echo "BUILT=$RUNNER_TEMP/built"; } >> "$GITHUB_ENV"
           helpers/recipe_bump.py plan "$RECIPE" ${INPUT_VERSION:+--version "$INPUT_VERSION"} | tee -a "$GITHUB_OUTPUT"
@@ -324,7 +324,7 @@ jobs:
         env:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
-          set -e
+          set -eo pipefail
           if [ "$(jq -r .build.ok "$RESULTS")" != true ]; then
             echo "The build's packages were not taken, so there is nothing to compare."
             exit 0
@@ -347,8 +347,14 @@ jobs:
             built="$BUILT/repository/rolling/targets/$RECIPE-$VERSION-$arch.nifepkg"
             set +e
             "$tool" "$RUNNER_TEMP/served-$arch.nifepkg" "$built" | sed "s/^/$arch /" >> "$RUNNER_TEMP/note.txt"
-            code="${PIPESTATUS[0]}"
+            codes=("${PIPESTATUS[@]}")
             set -e
+            # The tool's own exit is the verdict; a failure of the labelling stage is a failure.
+            if [ "${codes[1]}" -ne 0 ]; then
+              echo "::error::labelling the $arch note lines failed"
+              exit 1
+            fi
+            code="${codes[0]}"
             if [ "$code" -gt "$worst" ]; then worst="$code"; fi
           done
           cat "$RUNNER_TEMP/note.txt"
@@ -385,6 +391,7 @@ jobs:
         env:
           ELIGIBLE: ${{ steps.plan.outputs.eligible_at }}
         run: |
+          set -eo pipefail
           helpers/recipe_bump.py decide "$RESULTS" "$ELIGIBLE" | tee -a "$GITHUB_OUTPUT"
           { echo "### $RECIPE"; echo; cat "$RESULTS"; } >> "$GITHUB_STEP_SUMMARY"
 
