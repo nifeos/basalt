@@ -73,7 +73,7 @@ permissions:
 jobs:
   propose:
     name: propose a nife pin bump
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     env:
       DRY_RUN: ${{ github.event_name == 'pull_request' }}

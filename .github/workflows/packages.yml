@@ -61,7 +61,7 @@ jobs:
   build:
     # The primary leg keeps the name the repository's ruleset requires.
     name: ${{ matrix.job }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     # The toolchain and registry directories differ between the legs too: a program built from them
     # names them in its panic locations unless the build rewrites them.
@@ -139,7 +139,7 @@ jobs:
     needs: build
     # Runs whatever build concluded, and fails in its first step unless it passed.
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: build must have passed
