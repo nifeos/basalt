@@ -190,7 +190,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ needs.request.outputs.version }}
         run: |
-          set -e
+          set -eo pipefail
           echo "WORK=$RUNNER_TEMP/recipe-bump-work" >> "$GITHUB_ENV"
           helpers/recipe_bump.py plan "$RECIPE" ${INPUT_VERSION:+--version "$INPUT_VERSION"} | tee -a "$GITHUB_OUTPUT"
 
@@ -278,7 +278,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ needs.request.outputs.version }}
         run: |
-          set -e
+          set -eo pipefail
           { echo "RESULTS=$RUNNER_TEMP/results.json"; echo "WORK=$RUNNER_TEMP/recipe-bump-work"
             echo "BUILT=$RUNNER_TEMP/built"; } >> "$GITHUB_ENV"
           helpers/recipe_bump.py plan "$RECIPE" ${INPUT_VERSION:+--version "$INPUT_VERSION"} | tee -a "$GITHUB_OUTPUT"
@@ -391,6 +391,7 @@ jobs:
         env:
           ELIGIBLE: ${{ steps.plan.outputs.eligible_at }}
         run: |
+          set -eo pipefail
           helpers/recipe_bump.py decide "$RESULTS" "$ELIGIBLE" | tee -a "$GITHUB_OUTPUT"
           { echo "### $RECIPE"; echo; cat "$RESULTS"; } >> "$GITHUB_STEP_SUMMARY"
 
