@@ -44,6 +44,6 @@ file_sha256 = "dd6a89d54616551f737f9d4594089726a778404843e4ee0ccaad5a6368ccf941"
 # Each package's SHA-256, checked by every build; `helpers/packages.py build <nife> <dir>
 # --update-digests` rewrites this table after a reviewed change.
 [package_digest]
-aarch64 = "sha256:282059b54b8186057a6827304b2bb5038b96620239d289a83cc6481173d46854"
-riscv64 = "sha256:3d3848fde1ed3b4d187eaa4736229dd0ffb9c27708b48259c18fc2b052684474"
-x86_64 = "sha256:c6ac124a1fc8f2cbfcf6c3b91bc8dbdea0fa6f1013b2167399d17f2c521b32b5"
+aarch64 = "sha256:a72010bfddcc3efd9f0b0391dd8525ec82b0f9defd86463136a6b0935979f151"
+riscv64 = "sha256:29cdb634579ba098c449205971734dc6282ca6d8fee67f93b784f4db89f63a7c"
+x86_64 = "sha256:89c40f2c9940704ee9dbc9cb223d0eb57f584a55f4690048bf083ca09a03d10c"
