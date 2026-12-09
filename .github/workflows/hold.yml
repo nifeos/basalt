@@ -24,4 +24,4 @@ permissions:
   actions: write
 jobs:
   hold:
-    uses: partsfoundry/crate-workflows/.github/workflows/hold.yml@0a4d991e31fc77be19b8c5ecb769d4dc6b58e2db # partsfoundry/crate-workflows#110
+    uses: partsfoundry/crate-workflows/.github/workflows/hold.yml@3c0f2cc0051d566f326ee1b87827b72af54484cd # partsfoundry/crate-workflows#110
