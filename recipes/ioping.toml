@@ -48,6 +48,6 @@ cflags = ["-O2", "-std=gnu99", "-DEXTRA_VERSION=\"\""]
 # Each package's SHA-256, checked by every build; `helpers/packages.py build <nife> <dir>
 # --update-digests` rewrites this table after a reviewed change.
 [package_digest]
-aarch64 = "sha256:0d693545e1fd1e9f89c91edbd6a4b261207e196f2f2060b926ea1586ca397f78"
-riscv64 = "sha256:3fc134c8c7afa1718cbde38f49b40ae3d24c02fa9b7700e282498d1dd0db4422"
-x86_64 = "sha256:3c079a7636773980b777dfd910024efef260fb8536592ba276e61f4fd025ab5d"
+aarch64 = "sha256:2912216e8872df1892dab109a82a6bb03834b6babcbfb4ecc856323b33fbc121"
+riscv64 = "sha256:e2ae78d1b4fcb09fb14895aa553dffdd538496ecb8c308d8dbada1490d447cc3"
+x86_64 = "sha256:1d1f538de3bfb0703c1d0debf666e162c28ba7353449e20c8dc3e6d2818f81d4"
