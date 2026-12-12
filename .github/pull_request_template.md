@@ -1,4 +1,4 @@
-**Lane:** <branch>, written by an agent; delete this line if a person wrote this pull request.
+**Lane:** <branch>
 
 ## What changed, and why
 
