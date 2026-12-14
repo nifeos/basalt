@@ -163,7 +163,6 @@ fn compare_manifests(served: &[u8], built: &[u8]) -> Verdict {
         entropy,
         network,
         machine_statistics,
-        job_budget,
         reboot,
         sync,
         installer,
@@ -185,7 +184,6 @@ fn compare_manifests(served: &[u8], built: &[u8]) -> Verdict {
         old.machine_statistics,
         machine_statistics,
     );
-    flag("job_budget", old.job_budget, job_budget);
     flag("reboot", old.reboot, reboot);
     flag("sync", old.sync, sync);
     flag("installer", old.installer, installer);
@@ -324,7 +322,6 @@ mod tests {
         entropy: true,
         network: false,
         machine_statistics: false,
-        job_budget: false,
         reboot: false,
         sync: false,
         installer: false,
