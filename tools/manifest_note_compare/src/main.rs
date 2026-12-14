@@ -163,7 +163,6 @@ fn compare_manifests(served: &[u8], built: &[u8]) -> Verdict {
         entropy,
         network,
         machine_statistics,
-        job_budget,
         reboot,
         sync,
         installer,
@@ -185,7 +184,6 @@ fn compare_manifests(served: &[u8], built: &[u8]) -> Verdict {
         old.machine_statistics,
         machine_statistics,
     );
-    flag("job_budget", old.job_budget, job_budget);
     flag("reboot", old.reboot, reboot);
     flag("sync", old.sync, sync);
     flag("installer", old.installer, installer);
@@ -303,7 +301,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use capability_manifest_note::{encode, encode_zoned, zoned_descriptor_bytes};
+    use capability_manifest_note::{encode, encode_zoned, zoned_descriptor_size_bytes};
     use moho_abi::grant::*;
 
     /// A program that asks for its output, its exit report, the clock and entropy: the served
@@ -324,7 +322,6 @@ mod tests {
         entropy: true,
         network: false,
         machine_statistics: false,
-        job_budget: false,
         reboot: false,
         sync: false,
         installer: false,
@@ -406,8 +403,8 @@ mod tests {
 
     #[test]
     fn a_new_zone_holds_and_a_dropped_one_passes() {
-        let one = zoned::<{ zoned_descriptor_bytes(ONE_ZONE) }>(ONE_ZONE);
-        let two = zoned::<{ zoned_descriptor_bytes(TWO_ZONES) }>(TWO_ZONES);
+        let one = zoned::<{ zoned_descriptor_size_bytes(ONE_ZONE) }>(ONE_ZONE);
+        let two = zoned::<{ zoned_descriptor_size_bytes(TWO_ZONES) }>(TWO_ZONES);
         assert!(matches!(compare_notes(&one, &two), Verdict::Held(_)));
         assert!(matches!(compare_notes(&two, &one), Verdict::Narrower(_)));
     }
