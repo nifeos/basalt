@@ -1,13 +1,21 @@
 # Dependabot keeps the GitHub Actions the workflows pin current, by opening pull requests the
 # required checks then run on. The actions are pinned by commit SHA with the tag in a comment, as
 # nife's are; Dependabot updates both. basalt has no package manifest of its own (its Python helpers
-# use only the standard library), so this is the one ecosystem.
+# use only the standard library), so this is the one ecosystem. The github-actions ecosystem waits
+# 7 days after a release before proposing it (`cooldown`); security updates never wait. Our own
+# workflows and actions (`partsfoundry/*`, `nifeos/*`) are exempt, so a crate-workflows release
+# reaches this repository in its next weekly run.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      exclude:
+        - "partsfoundry/*"
+        - "nifeos/*"
     commit-message:
       prefix: "ci"
     groups:
