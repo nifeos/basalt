@@ -375,6 +375,27 @@ def stage_nife(checkout):
 TRIM_PATHS = {"CARGO_UNSTABLE_TRIM_PATHS": "true", "CARGO_PROFILE_RELEASE_TRIM_PATHS": "all"}
 
 
+def user_mode_runtime_link_script(nife):
+    """The link script of the `user_mode_runtime` crate in `nife`'s dependency graph.
+
+    The crate lives in the tree or in its own repository pinned by `Cargo.lock`; cargo's package
+    graph names the directory either way, so the build does not name a path into a checkout."""
+    meta = json.loads(
+        subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path",
+             nife / "Cargo.toml"],
+            cwd=nife, check=True, capture_output=True, text=True,
+        ).stdout
+    )
+    for package in meta["packages"]:
+        if package["name"] == "user_mode_runtime":
+            link = pathlib.Path(package["manifest_path"]).parent / "link.ld"
+            if not link.is_file():
+                fail(f"user_mode_runtime at {link.parent} has no link.ld")
+            return link
+    fail("the pinned nife's graph holds no user_mode_runtime crate")
+
+
 def build_ripgrep_shape(recipe, nife, work, triples):
     """The crate, its one patched dependency, built for each triple.
 
@@ -422,6 +443,7 @@ def build_ripgrep_shape(recipe, nife, work, triples):
     notices = work / f"{name}-{version}.{NOTICES}"
     docs.append((LICENSE_PREFIX + NOTICES, third_party_notices(recipe, src, config, notices)))
     run(["cargo", "xtask", "std-src"], cwd=nife)
+    link_script = user_mode_runtime_link_script(nife)
     out = {}
     for triple in triples:
         dest = nife / "target" / "basalt" / recipe["name"] / triple
@@ -431,7 +453,7 @@ def build_ripgrep_shape(recipe, nife, work, triples):
         # The link inputs sit beside the crate and are named relative to it (cargo runs rustc, and
         # rustc the linker, in the workspace root): an absolute path in RUSTFLAGS would be hashed
         # into the crates' ids, see TRIM_PATHS.
-        shutil.copyfile(nife / "crates" / "user_mode_runtime" / "link.ld", src / "link.ld")
+        shutil.copyfile(link_script, src / "link.ld")
         shutil.copyfile(note, src / "note.o")
         env = dict(os.environ, **TRIM_PATHS)
         env.update(
