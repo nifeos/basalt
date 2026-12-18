@@ -30,6 +30,15 @@
 # `github.token`, so a bump made with it would wait forever on checks that never start. A run
 # without the App's secrets therefore fails before it pushes, and names what is missing.
 #
+# **The record is told to regenerate its pages.** Once the bump has opened or updated its pull
+# request, a separate `notify-record` job sends a `repository_dispatch` of type `nife-pin-proposed`
+# to `nifeos/record` with the pushed commit and the pull request number. The record regenerates its
+# two mutation pages from that commit and proposes them in its own pull request, so the pages can
+# be in place while the bump waits on its checks. The job runs after `propose`, so the bump is
+# already opened and armed before any network call to the record, and a missed dispatch is caught
+# by the record's daily schedule fallback. The type name `nife-pin-proposed` is provisional: the
+# event is a proposal, not a merge.
+#
 # **The bump carries the new digests.** A moved pin moves the packages, and a recipe records each
 # package's SHA-256 (nife milestone 917), so after rewriting the pin the job builds the packages at
 # the new commit with `helpers/packages.py build --update-digests` and commits the changed
@@ -59,6 +68,8 @@
 #
 # Names provisional: the file, the workflow, the job, the `record-followup` job (named
 # `file the record follow-up`) and the branch `pin/nife`.
+#
+# Names provisional: the file, the workflow, the job and the branch `pin/nife`.
 name: pin bump
 
 on:
@@ -74,6 +85,7 @@ on:
     paths:
       - .github/workflows/pin-bump.yml
       - helpers/pins.py
+
   push:
     branches: [main]
     paths: [pins.toml]
@@ -91,6 +103,9 @@ jobs:
     if: github.event_name != 'push'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
+    outputs:
+      pr: ${{ steps.push.outputs.pr }}
+      head: ${{ steps.push.outputs.head }}
     env:
       DRY_RUN: ${{ github.event_name == 'pull_request' }}
     steps:
@@ -317,6 +332,35 @@ jobs:
           gh pr edit "$PR" --body "$(cat "$RUNNER_TEMP/body.md")
 
           $note"
+
+  notify-record:
+    name: ask the record to regenerate its mutation pages
+    needs: propose
+    if: needs.propose.outputs.head != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Mint a token for nifeos/record
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_KEY }}
+          owner: nifeos
+          repositories: record
+
+      - name: Send the nife-pin-proposed dispatch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          HEAD: ${{ needs.propose.outputs.head }}
+          PR: ${{ needs.propose.outputs.pr }}
+        run: |
+          set -e
+          gh api --method POST repos/nifeos/record/dispatches \
+            -f event_type=nife-pin-proposed \
+            -f "client_payload[ref]=$HEAD" \
+            -f "client_payload[basalt_pr]=$PR"
+          echo "Asked nifeos/record to regenerate its mutation pages at nife $HEAD (basalt#$PR)."
 
   # Name provisional. A moved nife pin can turn the record's lint red in sections nobody edited;
   # this job files that red as one issue in nifeos/record, after the pin has already landed. It

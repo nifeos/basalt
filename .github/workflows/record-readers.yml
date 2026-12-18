@@ -11,7 +11,18 @@
 # requests, and each of them is linted as a merge onto nife's main with the record at this
 # repository's pin; the nife pin trails main by up to a day and is not what any later lint runs.
 # So the question this check asks is the one that went wrong: does nife's main pass with this
-# record? Its price is that the verdict can move when nife's main moves, with no change here.
+# record and this nife? Its price is that the verdict can move when nife's main moves, with no
+# change here.
+#
+# **Why a nife pin bump is held.** The record's two mutation pages,
+# `notes/mutation-testing/survivor-classification.md` and the crate table in
+# `notes/mutation-testing/README.md`, are generated from nife at the commit the `[nife]` pin names.
+# A nife pin bump therefore makes them stale until the record's pin carries pages regenerated from
+# the proposed nife commit, and this check must fail on that mismatch rather than pass. It used to
+# compare only the `[record]` commit: nifeos/basalt#272 moved only the `[nife]` pin, so the plan
+# said the record pin was unchanged and every later step was skipped, and the job passed in seconds
+# without reading either tree. The plan now reads both pins, and the selected nife lint sections
+# already include the two mutation sections, so no other change to the check is needed.
 #
 # **Which checks.** `helpers/record_readers.py` picks them from nife's own `script/lint` at that
 # commit: every section whose code reads the record or basalt's pins, directly or through the
@@ -26,9 +37,10 @@
 #
 # **When it runs.** On every pull request, so it can be a required check: a check that a path filter
 # skipped would never report and would hold every other pull request. When the pull request leaves
-# the `[record]` commit as it is and touches neither this file nor the helper, the job says so and
-# passes in seconds. When it changes this file or the helper, it runs against the current pin, as a
-# dry run of itself. basalt has no merge queue, so there is no merge_group run.
+# both the `[record]` and `[nife]` commits as they are and touches neither this file nor the helper,
+# the job says so and passes in seconds. When either commit moves, or it changes this file or the
+# helper, it runs the sections against the pins the pull request proposes, as a dry run of itself.
+# basalt has no merge queue, so there is no merge_group run.
 #
 # Names provisional: the file, the workflow and the job.
 name: record readers
@@ -55,32 +67,39 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Does this pull request move the record pin
+      - name: Does this pull request move the record or nife pin
         id: plan
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -e
-          eval "$(helpers/pins.py get record | sed 's/^/pin_/')"
-          echo "commit=$pin_commit" >> "$GITHUB_OUTPUT"
-          echo "slug=$pin_slug" >> "$GITHUB_OUTPUT"
+          eval "$(helpers/pins.py get record | sed 's/^/record_/')"
+          eval "$(helpers/pins.py get nife | sed 's/^/nife_/')"
+          echo "commit=$record_commit" >> "$GITHUB_OUTPUT"
+          echo "slug=$record_slug" >> "$GITHUB_OUTPUT"
           if [ -z "$BASE" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "Started by hand: checking the record at $pin_commit."
+            echo "Started by hand: checking record $record_commit and nife $nife_commit."
             exit 0
           fi
-          before="$(git show "$BASE:pins.toml" | python3 -c \
-            'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["record"]["commit"])')"
-          if [ "$before" != "$pin_commit" ]; then
+          before="$(git show "$BASE:pins.toml" | python3 -c 'import sys, tomllib; pins = tomllib.loads(sys.stdin.read()); print(pins["record"]["commit"], pins["nife"]["commit"])')"
+          read -r before_record before_nife <<< "$before"
+          moved=""
+          [ "$before_record" = "$record_commit" ] \
+            || moved="$moved record $before_record -> $record_commit;"
+          [ "$before_nife" = "$nife_commit" ] \
+            || moved="$moved nife $before_nife -> $nife_commit;"
+          if [ -n "$moved" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "The record pin moves from $before to $pin_commit."
+            echo "The pins move:$moved checking against them."
           elif git diff --name-only "$BASE" HEAD -- .github/workflows/record-readers.yml \
                 helpers/record_readers.py | grep -q .; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "This check itself changed: checking the current record pin, $pin_commit."
+            echo "This check itself changed: checking record $record_commit and nife $nife_commit."
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "The record pin stays at $pin_commit and this check is unchanged; nothing to check."
+            echo "Both pins stay at record $record_commit and nife $nife_commit and this check is" \
+                 "unchanged; nothing to check."
           fi
 
       # nife and the record are public, so the default token reads them; nothing here pushes.

@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Run nife's record-reading lint sections against the record commit this checkout pins.
+"""Run nife's record-reading lint sections against the record and nife commits this checkout pins.
 
 nife's lint reads the design record at the commit the `[record]` table of `pins.toml` on basalt's
-main names (nife's `helpers/record_root.py`). So a record pin that nife's main fails against goes
-red in nife, on every pull request, only after it merges here. This helper runs those checks
-before it merges: nife's own lint sections, at a nife checkout, with the record read at the commit
-this checkout's `pins.toml` proposes.
+main names (nife's `helpers/record_root.py`), and it reads the record's two generated mutation pages
+from nife at the `[nife]` commit basalt pins. So a pin that nife's main fails against goes red in
+nife, on every pull request, only after it merges here. This helper runs those checks before it
+merges: nife's own lint sections, at a nife checkout, with the record read at the commit this
+checkout's `pins.toml` proposes and both proposed pins given to nife through the pins override. The
+selected sections already include the two that check the mutation pages, so no algorithm change
+holds a nife pin bump: the check fails when those pages are not a regeneration from the proposed
+nife commit.
 
 Usage:
     helpers/record_readers.py sections <nife>        print the sections it would run, one per line
