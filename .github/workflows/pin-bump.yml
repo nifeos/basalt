@@ -46,7 +46,19 @@
 # also commits the bump locally and checks that `only-bump` accepts it and refuses each fake diff it
 # must refuse. The identity checks need a real pull request, and are proven by the first real run.
 #
-# Names provisional: the file, the workflow, the job and the branch `pin/nife`.
+# **The record follow-up, after the pin lands.** A moved nife pin can turn `nifeos/record`'s
+# `script/lint` red in sections nobody edited, because the record checks against the nife commit
+# basalt's main pins. So this workflow also runs on a push to main that touches pins.toml, with the
+# daily schedule and a manual dispatch as its fallback and re-run path. The `record-followup` job
+# checks out `nifeos/record` at main, verifies it reads the same pin, runs its `script/lint` there,
+# and opens or updates one open issue in `nifeos/record` carrying the failing sections, the nife pin
+# commit and the record commit. A later run for the same pin updates that issue; closing it belongs
+# to the record owner. A red record never blocks the pin or fails it. On a pull request the same job
+# is the dry run: it lints against the checkout's pin and prints the title and body it would write,
+# and files nothing. The follow-up job's name is provisional.
+#
+# Names provisional: the file, the workflow, the job, the `record-followup` job (named
+# `file the record follow-up`) and the branch `pin/nife`.
 name: pin bump
 
 on:
@@ -62,10 +74,13 @@ on:
     paths:
       - .github/workflows/pin-bump.yml
       - helpers/pins.py
+  push:
+    branches: [main]
+    paths: [pins.toml]
 
 concurrency:
-  group: pin-bump-${{ github.ref }}
-  cancel-in-progress: true
+  group: pin-bump-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
   contents: read
@@ -73,6 +88,7 @@ permissions:
 jobs:
   propose:
     name: propose a nife pin bump
+    if: github.event_name != 'push'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     env:
@@ -301,3 +317,258 @@ jobs:
           gh pr edit "$PR" --body "$(cat "$RUNNER_TEMP/body.md")
 
           $note"
+
+  # Name provisional. A moved nife pin can turn the record's lint red in sections nobody edited;
+  # this job files that red as one issue in nifeos/record, after the pin has already landed. It
+  # never blocks the pin, and on a pull request it only prints what it would file.
+  record-followup:
+    name: file the record follow-up
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      DRY_RUN: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Refuse the record follow-up without the automation App
+        if: env.DRY_RUN != 'true'
+        env:
+          APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
+          APP_KEY: ${{ secrets.AUTOMATION_APP_KEY }}
+        run: |
+          missing=""
+          [ -n "$APP_ID" ] || missing="$missing AUTOMATION_APP_ID"
+          [ -n "$APP_KEY" ] || missing="$missing AUTOMATION_APP_KEY"
+          [ -z "$missing" ] || {
+            echo "::error::record follow-up: missing secret:$missing. The follow-up needs the" \
+                 "automation App's token to open or update the issue in nifeos/record."
+            exit 1
+          }
+
+      - name: Mint an installation token for the automation App
+        id: app-token
+        if: env.DRY_RUN != 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Work out whether the nife pin moved
+        id: moved
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -e
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "not a push: running the record follow-up against this checkout's pin."
+            exit 0
+          fi
+          current="$(helpers/pins.py get nife | sed -n 's/^commit=//p')"
+          [ -n "$current" ] || { echo "could not read the nife pin from pins.toml" >&2; exit 1; }
+          old=""
+          zeros="$(printf '%040d' 0)"
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != "$zeros" ]; then
+            if ! git cat-file -e "$BEFORE:pins.toml" 2>/dev/null; then
+              git fetch --depth=1 origin "$BEFORE"
+            fi
+            old="$(git show "$BEFORE:pins.toml" | python3 -c \
+              'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["nife"]["commit"])')"
+          fi
+          if [ -n "$old" ] && [ "$old" = "$current" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "the nife pin did not move ($current); skipping the record follow-up."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "the nife pin moved from ${old:-no previous commit} to $current; running the record follow-up."
+          fi
+
+      - name: Check out nifeos/record at main
+        if: steps.moved.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: nifeos/record
+          ref: main
+          path: record
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify nifeos/record reads the same pin
+        if: steps.moved.outputs.run == 'true'
+        run: |
+          set -e
+          pin="$(helpers/pins.py get nife | sed -n 's/^commit=//p')"
+          record_pin="$(cd record && python3 helpers/nife_tree.py commit)"
+          [ "$record_pin" = "$pin" ] || {
+            echo "::error::record follow-up: nifeos/record main reads nife pin $record_pin, not" \
+                 "the checkout's $pin; refusing to lint against another pin."
+            exit 1
+          }
+          head="$(git -C record rev-parse HEAD)"
+          main="$(git -C record rev-parse origin/main)"
+          [ "$head" = "$main" ] || {
+            echo "::error::record follow-up: nifeos/record is at $head, not origin/main $main."
+            exit 1
+          }
+          echo "nifeos/record main $head reads nife pin $pin."
+
+      - name: Install typos for the record's lint
+        if: steps.moved.outputs.run == 'true'
+        run: |
+          set -e
+          record/helpers/install-typos.sh "$RUNNER_TEMP/typos-bin"
+          echo "$RUNNER_TEMP/typos-bin" >> "$GITHUB_PATH"
+
+      - name: Run the record lint and build the issue
+        id: lint
+        if: steps.moved.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        run: |
+          set -e
+          pin="$(helpers/pins.py get nife | sed -n 's/^commit=//p')"
+          basalt_commit="$(git rev-parse HEAD)"
+          record_commit="$(git -C record rev-parse HEAD)"
+          status=0
+          if [ "$DRY_RUN" = "true" ]; then
+            (cd record && env -u GITHUB_ACTIONS script/lint) > "$RUNNER_TEMP/record-lint.log" 2>&1 || status=$?
+          else
+            (cd record && script/lint) > "$RUNNER_TEMP/record-lint.log" 2>&1 || status=$?
+          fi
+          cat "$RUNNER_TEMP/record-lint.log"
+          failed_line="$(grep -F 'lint: these sections failed:' "$RUNNER_TEMP/record-lint.log" | tail -n 1 || true)"
+          if [ -z "$failed_line" ]; then
+            if [ "$status" -eq 0 ]; then
+              echo "red=false" >> "$GITHUB_OUTPUT"
+              echo "record lint passes at nife pin $pin."
+              exit 0
+            fi
+            echo "::error::record follow-up: record script/lint exited $status without naming failing sections; see the log above."
+            exit 1
+          fi
+          if [ "$status" -eq 0 ]; then
+            echo "::error::record follow-up: record script/lint exited 0 but named failing sections; the summary and the exit status disagree."
+            exit 1
+          fi
+          echo "red=true" >> "$GITHUB_OUTPUT"
+          failed_ids="$(printf '%s\n' "$failed_line" | sed 's/^lint: these sections failed://')"
+          (cd record && script/lint --list) > "$RUNNER_TEMP/record-lint-list.tsv"
+          python3 - "$RUNNER_TEMP/record-lint.log" "$RUNNER_TEMP/record-lint-list.tsv" \
+            "$failed_ids" "$pin" "$basalt_commit" "$record_commit" \
+            "$RUNNER_TEMP/issue-title.txt" "$RUNNER_TEMP/issue-body.md" <<'PY'
+          import pathlib
+          import sys
+
+          (log_path, list_path, failed_ids, pin, basalt_commit, record_commit,
+           title_path, body_path) = sys.argv[1:]
+          failed = failed_ids.split()
+          names = {}
+          for row in pathlib.Path(list_path).read_text().splitlines():
+              if "\t" in row:
+                  section_id, name = row.split("\t", 1)
+                  names[section_id] = name
+          known = set(names.values())
+          blocks = {}
+          current = None
+          for line in pathlib.Path(log_path).read_text(errors="replace").splitlines():
+              if line.startswith("==> ") and line[4:] in known:
+                  current = line[4:]
+                  blocks[current] = []
+                  continue
+              if current is not None:
+                  blocks[current].append(line)
+
+          def cleaned(name):
+              lines = []
+              for line in blocks.get(name, []):
+                  stripped = line.strip()
+                  if stripped.startswith("lint: these sections failed:"):
+                      continue
+                  if stripped.startswith("Rerun one with "):
+                      continue
+                  lines.append(line)
+              while lines and not lines[0].strip():
+                  lines.pop(0)
+              while lines and not lines[-1].strip():
+                  lines.pop()
+              if len(lines) > 200:
+                  lines = lines[:200] + ["... truncated; see the workflow run"]
+              return lines
+
+          title = f"Record lint is red at nife pin {pin}"
+          lines = [
+              f"The lint ran against `nifeos/basalt` commit `{basalt_commit}`, which pins nife at `{pin}`.",
+              "",
+              f"The `nifeos/record` checkout linted is `main` at `{record_commit}`.",
+              "",
+              f"{len(failed)} section{'s' if len(failed) != 1 else ''} failed:",
+              "",
+          ]
+          for section_id in failed:
+              name = names.get(section_id, "name not found in `script/lint --list`")
+              lines.append(f"- `{section_id}`: {name}")
+          lines.append("")
+          for section_id in failed:
+              name = names.get(section_id, section_id)
+              lines.append(f"### `{section_id}`: {name}")
+              lines.append("")
+              lines.append("~~~~")
+              lines.extend(cleaned(name) or ["(output was not captured in the section extract)"])
+              lines.append("~~~~")
+              lines.append("")
+          lines.append("A later run for the same pin updates this issue, and closing it belongs to the record owner.")
+          pathlib.Path(title_path).write_text(title + "\n")
+          pathlib.Path(body_path).write_text("\n".join(lines).rstrip() + "\n")
+          PY
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "DRY RUN: would open or update an issue in nifeos/record"
+            echo "title: $(cat "$RUNNER_TEMP/issue-title.txt")"
+            echo "----- issue body -----"
+            cat "$RUNNER_TEMP/issue-body.md"
+            echo "----- end issue body -----"
+            exit 0
+          fi
+
+      - name: Open or update the record issue
+        if: steps.lint.outputs.red == 'true' && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        run: |
+          set -e
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::record follow-up: GH_TOKEN is empty; the automation App's installation token was not minted."
+            exit 1
+          fi
+          if ! gh api repos/nifeos/record --jq .full_name >/dev/null; then
+            echo "::error::record follow-up: could not read nifeos/record with the automation App's token."
+            exit 1
+          fi
+          title="$(cat "$RUNNER_TEMP/issue-title.txt")"
+          gh issue list --repo nifeos/record --state open --limit 1000 --json number,title \
+            > "$RUNNER_TEMP/record-issues.json"
+          number="$(python3 - "$RUNNER_TEMP/record-issues.json" "$title" <<'PY'
+          import json
+          import sys
+
+          issues = json.load(open(sys.argv[1]))
+          print(next((str(issue["number"]) for issue in issues if issue["title"] == sys.argv[2]), ""))
+          PY
+          )"
+          if [ -n "$number" ]; then
+            if ! gh issue edit "$number" --repo nifeos/record --title "$title" \
+                --body-file "$RUNNER_TEMP/issue-body.md"; then
+              echo "::error::record follow-up: could not update/create an issue in nifeos/record; the automation App needs issues: write on nifeos/record."
+              exit 1
+            fi
+            echo "Updated issue #$number in nifeos/record." >> "$GITHUB_STEP_SUMMARY"
+          else
+            if ! url="$(gh issue create --repo nifeos/record --title "$title" \
+                --body-file "$RUNNER_TEMP/issue-body.md")"; then
+              echo "::error::record follow-up: could not update/create an issue in nifeos/record; the automation App needs issues: write on nifeos/record."
+              exit 1
+            fi
+            echo "Opened $url in nifeos/record." >> "$GITHUB_STEP_SUMMARY"
+          fi

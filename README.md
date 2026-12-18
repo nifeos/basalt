@@ -34,7 +34,11 @@ does not know basalt exists.
   keeps the actions current; every action is pinned by commit SHA.
 - [`pin bump`](.github/workflows/pin-bump.yml) runs daily at 06:17 UTC. If nife's `main` has moved,
   it rewrites the pin on the branch `pin/nife` and opens (or updates) one pull request, and the gate
-  runs on it.
+  runs on it. When a nife pin lands on `main` (the workflow also runs on a push to `main` that
+  touches `pins.toml`, with the daily schedule as a fallback), it runs `nifeos/record`'s
+  `script/lint` at that pin and opens or updates one open issue in `nifeos/record` for the failing
+  sections, with the pin commit and the record commit. A red record never blocks the pin, and
+  closing the issue belongs to the record owner.
 - [`record pin bump`](.github/workflows/record-pin-bump.yml) does the same for `[record]` on the
   branch `pin/record`, after each merge to the record's main (a dispatch the record sends) and once
   a day. It does not arm auto-merge.
