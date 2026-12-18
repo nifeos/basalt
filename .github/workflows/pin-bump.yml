@@ -543,12 +543,15 @@ jobs:
             exit 1
           fi
           if ! gh api repos/nifeos/record --jq .full_name >/dev/null; then
-            echo "::error::record follow-up: could not read nifeos/record with the automation App's token."
+            echo "::error::record follow-up: could not read nifeos/record with the automation App's token; the automation App needs issues: write on nifeos/record."
             exit 1
           fi
           title="$(cat "$RUNNER_TEMP/issue-title.txt")"
-          gh issue list --repo nifeos/record --state open --limit 1000 --json number,title \
-            > "$RUNNER_TEMP/record-issues.json"
+          if ! gh issue list --repo nifeos/record --state open --limit 1000 --json number,title \
+              > "$RUNNER_TEMP/record-issues.json"; then
+            echo "::error::record follow-up: could not list open issues in nifeos/record; the automation App needs issues: write on nifeos/record."
+            exit 1
+          fi
           number="$(python3 - "$RUNNER_TEMP/record-issues.json" "$title" <<'PY'
           import json
           import sys
