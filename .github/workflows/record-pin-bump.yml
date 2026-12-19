@@ -25,6 +25,16 @@
 # on checks that never start. A run without the App's secrets therefore fails before it pushes, and
 # names what is missing.
 #
+# **It defers to a nife pin bump.** The record's mutation pages are generated from nife at the
+# commit `[nife]` pins, so a pull request that moves only one of the pair cannot pass `nife's main
+# reads the pinned record`: the nife pin bump (`pin-bump.yml`) carries the `[record]` pin with
+# `[nife]` in the same pull request. While a `pin/nife` pull request is open, or nife's `main` is
+# ahead of basalt's pinned `[nife]` commit (so a nife bump is due), this workflow proposes no
+# `pin/record` move; it closes any open `pin/record` pull request as superseded, and the nife bump
+# carries the record head. When no nife bump is pending it proposes the record-only bump as before.
+# When the record is already pinned at main's head, it closes any open `pin/record` pull request
+# left over after a combined nife and record bump landed.
+#
 # On a pull request that touches this file or helpers/pins.py, the job runs as a dry run: it reads
 # the record's main, rewrites the pin in its own checkout, checks that only the `[record]` commit
 # line changed, prints the diff, and pushes nothing.
@@ -94,11 +104,13 @@ jobs:
       - name: Work out whether there is anything to propose
         id: plan
         env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           INPUT_COMMIT: ${{ inputs.commit }}
           SENT: ${{ github.event.client_payload.commit }}
         run: |
           set -e
           eval "$(helpers/pins.py get record | sed 's/^/pin_/')"
+          eval "$(helpers/pins.py get nife | sed 's/^/nife_/')"
           if [ -n "$INPUT_COMMIT" ]; then
             target="$INPUT_COMMIT"
           else
@@ -112,10 +124,46 @@ jobs:
             echo "repository=$pin_repository"
           } >> "$GITHUB_OUTPUT"
           if [ "$pin_commit" = "$target" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "The record is already pinned at $target; nothing to propose."
+            skip=true
           else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
+            skip=false
+          fi
+
+          defer=false
+          open_record=""
+          if [ "$DRY_RUN" != "true" ]; then
+            open_nife="$(gh pr list --head pin/nife --state open --json number --jq '.[].number' | head -n1)"
+            open_record="$(gh pr list --head pin/record --state open --json number --jq '.[].number' | head -n1)"
+            nife_main="$(git ls-remote "$nife_repository" refs/heads/main | cut -f1)"
+            [ -n "$nife_main" ] || { echo "could not read main's head from $nife_repository" >&2; exit 1; }
+            printf '%s' "$nife_main" | grep -Eqx '[0-9a-f]{40}' || {
+              echo "nife main's head $nife_main from $nife_repository is not a full commit id" >&2
+              exit 1
+            }
+            if [ -n "$open_nife" ]; then
+              defer=true
+              echo "A pin/nife proposal is open (#$open_nife); the nife pin bump carries the record pin."
+            elif [ "$nife_main" != "$nife_commit" ]; then
+              defer=true
+              echo "nife's main ($nife_main) is past the pinned nife ($nife_commit); the nife pin bump will carry the record pin."
+            fi
+          fi
+
+          propose=false
+          if [ "$skip" = false ] && [ "$defer" = false ]; then
+            propose=true
+          fi
+          {
+            echo "skip=$skip"
+            echo "defer=$defer"
+            echo "open_record=$open_record"
+            echo "propose=$propose"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$skip" = true ]; then
+            echo "The record is already pinned at $target; nothing to propose."
+          elif [ "$defer" = true ]; then
+            echo "The record bump is deferred; the nife pin bump carries the record pin."
+          else
             echo "Proposing record $pin_commit -> $target"
           fi
 
@@ -123,6 +171,7 @@ jobs:
       # other table. The check compares the parsed manifest before and after, so it holds on a dry
       # run with nothing to propose too.
       - name: Rewrite the pin and check that nothing else moved
+        if: steps.plan.outputs.defer != 'true'
         env:
           SKIP: ${{ steps.plan.outputs.skip }}
           TARGET: ${{ steps.plan.outputs.target }}
@@ -144,7 +193,7 @@ jobs:
           git diff
 
       - name: Push the branch, open or update the pull request
-        if: steps.plan.outputs.skip == 'false' && env.DRY_RUN != 'true'
+        if: steps.plan.outputs.propose == 'true' && env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           CURRENT: ${{ steps.plan.outputs.current }}
@@ -188,3 +237,19 @@ jobs:
           else
             gh pr create --head "$branch" --base main --title "$title" --body "$body"
           fi
+
+      - name: Close a superseded or already-landed pin/record pull request
+        if: env.DRY_RUN != 'true' && steps.plan.outputs.open_record != '' && steps.plan.outputs.propose != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR: ${{ steps.plan.outputs.open_record }}
+          DEFER: ${{ steps.plan.outputs.defer }}
+        run: |
+          set -e
+          if [ "$DEFER" = true ]; then
+            reason="Superseded: the nife pin bump carries the record pin with the nife pin."
+          else
+            reason="The record pin is already at the record's main head; nothing to propose."
+          fi
+          gh pr close "$PR" --comment "$reason"
+          echo "Closed pin/record pull request #$PR: $reason"

@@ -22,7 +22,10 @@
 # compare only the `[record]` commit: nifeos/basalt#272 moved only the `[nife]` pin, so the plan
 # said the record pin was unchanged and every later step was skipped, and the job passed in seconds
 # without reading either tree. The plan now reads both pins, and the selected nife lint sections
-# already include the two mutation sections, so no other change to the check is needed.
+# already include the two mutation sections, so no other change to the check is needed. The nife
+# pin bump (`pin-bump.yml`) carries the `[record]` pin in the same pull request, and the record pin
+# bump (`record-pin-bump.yml`) defers while a nife bump is open or due, so the pair this check reads
+# can move together; it still fails a pull request that proposes only one half of the pair.
 #
 # **Which checks.** `helpers/record_readers.py` picks them from nife's own `script/lint` at that
 # commit: every section whose code reads the record or basalt's pins, directly or through the
