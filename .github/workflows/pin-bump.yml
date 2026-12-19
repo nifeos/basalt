@@ -39,6 +39,17 @@
 # by the record's daily schedule fallback. The type name `nife-pin-proposed` is provisional: the
 # event is a proposal, not a merge.
 #
+# **The record pin moves with the nife pin.** The record's two mutation pages are generated from
+# nife at the commit `[nife]` pins, so a nife pin bump must carry the `[record]` move in the same
+# pull request: a pull request that moves only one of the pair fails `nife's main reads the pinned
+# record` and blocks the other. The proposal sets `[record]` to `nifeos/record`'s current `main`
+# head and refreshes that head after the package build, just before committing, so a record merge
+# during the long build is not lost. The workflow also runs on the `record-merged`
+# `repository_dispatch` the record's `basalt-record-pin` workflow sends here: when a nife pin move
+# is pending it re-proposes with the newest record head and pages, and when nife is already pinned
+# at main's head the plan skips and `record-pin-bump.yml` handles record-only moves.
+# `record-pin-bump.yml` defers while a nife pin bump is open or due.
+#
 # **The bump carries the new digests.** A moved pin moves the packages, and a recipe records each
 # package's SHA-256 (nife milestone 917), so after rewriting the pin the job builds the packages at
 # the new commit with `helpers/packages.py build --update-digests` and commits the changed
@@ -49,7 +60,7 @@
 # diff. The job runs on the arm64 pool, where `packages` builds.
 #
 # On a pull request that touches this file or helpers/pins.py, the job runs as a dry run: it reads
-# nife's main, rewrites the pin and the digests in its own checkout and prints the diff, and pushes
+# nife's main, rewrites the pins and the digests in its own checkout and prints the diff, and pushes
 # nothing. That is this workflow's own test, though it proves only that the build runs and rewrites
 # the tables: that the digests reproduce is proven by `packages` on the first real bump. The dry run
 # also commits the bump locally and checks that `only-bump` accepts it and refuses each fake diff it
@@ -81,6 +92,8 @@ on:
         description: "nife commit to propose instead of main's head (full 40-character id)"
         required: false
         default: ""
+  repository_dispatch:
+    types: [record-merged]
   pull_request:
     paths:
       - .github/workflows/pin-bump.yml
@@ -142,34 +155,51 @@ jobs:
           INPUT_COMMIT: ${{ inputs.commit }}
         run: |
           set -e
-          eval "$(helpers/pins.py get nife | sed 's/^/pin_/')"
+          eval "$(helpers/pins.py get nife | sed 's/^/nife_/')"
+          eval "$(helpers/pins.py get record | sed 's/^/record_/')"
           if [ -n "$INPUT_COMMIT" ]; then
             target="$INPUT_COMMIT"
           else
-            target="$(git ls-remote "$pin_repository" refs/heads/main | cut -f1)"
+            target="$(git ls-remote "$nife_repository" refs/heads/main | cut -f1)"
           fi
-          [ -n "$target" ] || { echo "could not read main's head from $pin_repository" >&2; exit 1; }
+          [ -n "$target" ] || { echo "could not read main's head from $nife_repository" >&2; exit 1; }
+          printf '%s' "$target" | grep -Eqx '[0-9a-f]{40}' || {
+            echo "nife main's head $target from $nife_repository is not a full commit id" >&2
+            exit 1
+          }
+          record_target="$(git ls-remote "$record_repository" refs/heads/main | cut -f1)"
+          [ -n "$record_target" ] || { echo "could not read main's head from $record_repository" >&2; exit 1; }
+          printf '%s' "$record_target" | grep -Eqx '[0-9a-f]{40}' || {
+            echo "record main's head $record_target from $record_repository is not a full commit id" >&2
+            exit 1
+          }
           {
-            echo "current=$pin_commit"
+            echo "current=$nife_commit"
             echo "target=$target"
-            echo "repository=$pin_repository"
-            echo "slug=$pin_slug"
+            echo "repository=$nife_repository"
+            echo "slug=$nife_slug"
+            echo "record_current=$record_commit"
+            echo "record_target=$record_target"
+            echo "record_repository=$record_repository"
           } >> "$GITHUB_OUTPUT"
-          if [ "$pin_commit" = "$target" ]; then
+          if [ "$nife_commit" = "$target" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "nife is already pinned at $target; nothing to propose."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo "Proposing nife $pin_commit -> $target"
+            echo "Proposing nife $nife_commit -> $target with record at $record_target"
           fi
 
       - name: Rewrite the pin
         if: steps.plan.outputs.skip == 'false'
         env:
           TARGET: ${{ steps.plan.outputs.target }}
+          RECORD_TARGET: ${{ steps.plan.outputs.record_target }}
         run: |
           helpers/pins.py set nife "$TARGET"
+          helpers/pins.py set record "$RECORD_TARGET"
           helpers/pins.py get nife
+          helpers/pins.py get record
 
       - name: Check out nife at the new pin
         if: steps.plan.outputs.skip == 'false'
@@ -246,28 +276,45 @@ jobs:
           CURRENT: ${{ steps.plan.outputs.current }}
           TARGET: ${{ steps.plan.outputs.target }}
           REPOSITORY: ${{ steps.plan.outputs.repository }}
+          RECORD_CURRENT: ${{ steps.plan.outputs.record_current }}
+          RECORD_REPOSITORY: ${{ steps.plan.outputs.record_repository }}
         run: |
           set -e
+          record_target="$(git ls-remote "$RECORD_REPOSITORY" refs/heads/main | cut -f1)"
+          [ -n "$record_target" ] || { echo "could not read main's head from $RECORD_REPOSITORY" >&2; exit 1; }
+          printf '%s' "$record_target" | grep -Eqx '[0-9a-f]{40}' || {
+            echo "record main's head $record_target from $RECORD_REPOSITORY is not a full commit id" >&2
+            exit 1
+          }
+          helpers/pins.py set record "$record_target"
           branch="pin/nife"
           short_current="$(printf %.9s "$CURRENT")"
           short_target="$(printf %.9s "$TARGET")"
+          short_record="$(printf %.9s "$record_target")"
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
           git add pins.toml recipes
-          git commit -m "pin nife at $short_target
+          git commit -m "pin nife at $short_target with record at $short_record
 
           Moves the nife pin from $CURRENT
           to $TARGET, proposed by the scheduled pin bump, and records
           the digests of the packages built there (helpers/packages.py
           build --update-digests).
-          What changed in nife: $REPOSITORY/compare/$CURRENT...$TARGET"
+          What changed in nife: $REPOSITORY/compare/$CURRENT...$TARGET
+
+          Sets the record pin to record main's head, $record_target, from
+          $RECORD_CURRENT, so the pair is consistent: the record's generated
+          mutation pages are generated from nife at the pin and match it.
+          What changed in the record: $RECORD_REPOSITORY/compare/$RECORD_CURRENT...$record_target"
           git push --force origin "$branch"
 
-          title="pin nife at $short_target"
+          title="pin nife at $short_target with record at $short_record"
           body="**Lane:** $branch, opened by the scheduled pin-bump workflow.
 
           Moves nife from \`$short_current\` to \`$short_target\`: [what changed]($REPOSITORY/compare/$CURRENT...$TARGET).
+
+          Sets the record (\`nifeos/record\`) pin to \`$short_record\`, the record's main head: [what changed]($RECORD_REPOSITORY/compare/$RECORD_CURRENT...$record_target). The record pin moves in the same pull request because the record's mutation pages, in \`notes/mutation-testing/\`, are generated from nife at the pin; the pair has to move together or \`nife's main reads the pinned record\` fails on one half. The record's \`nife pin mutation pages\` workflow regenerates them when they differ, and a record merge sends \`record-merged\` here to refresh this pull request.
 
           The \`[package_digest]\` lines in \`recipes/\` are the SHA-256 of each package built at the new
           pin, written by \`helpers/packages.py build --update-digests\` (calef, 2026-10-17 UTC). Read them
