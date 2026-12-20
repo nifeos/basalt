@@ -49,6 +49,6 @@ cflags = ["-O2", "-D_GNU_SOURCE", "-DVERSION=2.11", "-Wno-incompatible-pointer-t
 # Each package's SHA-256, checked by every build; `helpers/packages.py build <nife> <dir>
 # --update-digests` rewrites this table after a reviewed change.
 [package_digest]
-aarch64 = "sha256:e9d4a66bafc6094aaeb8d08cfca71f0820af142d40f9c284739048e7805e928a"
-riscv64 = "sha256:d22c5c5b9506c965376620ac112403ac84e3fcb583e56a3f65e5a62f7d1dba01"
-x86_64 = "sha256:0920ee04058e25ea24bdc98c3013d036ff884a9cf26bcabc47672e4abcf8f11d"
+aarch64 = "sha256:5221506fa250d69b3f0302209bec9a2fa1d36f03c8887c3e87b4e1157eee36ec"
+riscv64 = "sha256:0be11b9ee575b3a69045ae0fe3e2e7acadaf8664493db792f3b1a6e325c17a9c"
+x86_64 = "sha256:087d46f30447d6be7e965ed4ff0652e0a94afcc442a7a55f1047db7fe7377461"
