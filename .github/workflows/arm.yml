@@ -1,5 +1,25 @@
+# Arms a pull request that our app opened when every change in it is ours, and disarms one that
+# someone else pushed to. Dependabot's are judged too. The rules are the called workflow's.
+#
 # pull_request_target, not pull_request: a Dependabot pull_request run gets a read-only token and no
-# secret. The called workflow never checks out the pull request; it reads it through the API.
+# secret. The called workflow never checks out the pull request; it reads it through the API. The
+# `paths` job checks out main and fetches the pull request's commits as data: it runs main's
+# helpers/pins.py and no file of the pull request.
+#
+# **Which paths our app may change.** Always the caller workflows. pins.toml and the recipes only on
+# `pin/nife`, and only for a head that `helpers/pins.py only-bump` and `on-main` accept: `commit`
+# values in pins.toml, each on its repository's main, and `[package_digest]` lines in existing
+# recipes. The path list alone cannot say that, so
+# listing `recipes/*.toml` for every pull request would let the app arm a recipe's new source.
+# When the `paths` job refuses or fails, those files are not listed, and the pull request is not
+# armed, or is disarmed.
+#
+# **The recipe bump's pull requests are not judged here.** recipe-build.yml decides whether
+# `recipe/<name>` is armed, held or waiting (record §328), and this workflow knows none of its
+# reasons: it would disarm one that recipe-build armed. So an event the app sent on such a pull
+# request is skipped. A push by anyone else is judged, and disarms it.
+#
+# Names provisional: the `paths` job and its output.
 name: arm
 on:
   pull_request_target:
@@ -7,18 +27,70 @@ on:
 permissions:
   contents: read
   pull-requests: read
+# One run at a time for each pull request, in push order; a newer push replaces a waiting run. On the
+# workflow, not on the `arm` job: `paths` takes a varying time, so an older push's `arm` job could
+# otherwise arrive last and replace the newer one.
+concurrency:
+  group: arm-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
 jobs:
+  paths:
+    name: paths
+    if: >-
+      github.event.pull_request.head.ref == 'pin/nife'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login == 'nife-smelter[bot]'
+      && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      pin: ${{ steps.bump.outputs.pin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      # The event's head, not the branch's: the called workflow acts only while the two are equal.
+      - name: Read the pull request's diff with main's pins.py
+        id: bump
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch -q origin "$HEAD"
+          base="$(git merge-base HEAD "$HEAD")"
+          if refusals="$(helpers/pins.py only-bump "$base" "$HEAD" && helpers/pins.py on-main "$HEAD")"; then
+            {
+              echo "pin<<END"
+              echo "pins.toml"
+              echo "recipes/*.toml"
+              echo "END"
+            } >> "$GITHUB_OUTPUT"
+            echo "$HEAD is a pin bump to merged commits and nothing else." >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '%s is not only a pin bump to merged commits:\n%s\n' "$HEAD" "$refusals" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   arm:
-    # One run at a time for each pull request, in push order; a newer push replaces a waiting run.
-    concurrency:
-      group: arm-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
+    needs: paths
+    # `!cancelled()`: judge whether `paths` ran, was skipped or failed.
+    if: >-
+      !cancelled()
+      && !(startsWith(github.event.pull_request.head.ref, 'recipe/')
+           && github.event.pull_request.head.repo.full_name == github.repository
+           && github.event.pull_request.user.login == 'nife-smelter[bot]'
+           && github.event.sender.login == 'nife-smelter[bot]')
     uses: partsfoundry/crate-workflows/.github/workflows/arm.yml@2400a46c8633fd7e261bd4e99b972072525751d3 # v29
     with:
       # The paths our own apps may change here: the caller workflows, whose pins the helper checks
-      # name our own commits. basalt has no changelog.
+      # name our own commits, and what `paths` allows. basalt has no changelog.
       bot-paths: |
         .github/workflows/*.yml
+        ${{ needs.paths.outputs.pin }}
     secrets:
       SMELTER_APP_ID: ${{ secrets.SMELTER_APP_ID }}
       SMELTER_PRIVATE_KEY: ${{ secrets.SMELTER_PRIVATE_KEY }}
