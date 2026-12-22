@@ -416,6 +416,11 @@ jobs:
         run: |
           set -e
           branch="recipe/$RECIPE"
+          # Auto-merge armed for the last release survives a push by the App, and arm.yml skips the
+          # App's pushes here. So it goes off before the push: a run that stops between the push and
+          # the next step then leaves the new head disarmed.
+          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
+          [ -z "$existing" ] || helpers/disarm.sh "$existing"
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           echo "::add-mask::$auth"
           if git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null \
@@ -444,7 +449,6 @@ jobs:
 
           This branch is force-pushed when a scheduled run finds a different tree for it."
           printf '%s\n' "$body" > "$RUNNER_TEMP/body.md"
-          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --title "$title" --body "$body"
           else
@@ -494,18 +498,18 @@ jobs:
           holds, so this merges once the required checks pass, and the merge publishes.
           $REASONS"
           elif [ "$OUTCOME" = hold ]; then
-            gh pr merge "$PR" --disable-auto 2>/dev/null || true
+            helpers/disarm.sh "$PR"
             label --add-label needs-maintainer
             note="**Held for a person** (\`needs-maintainer\`): auto-merge is off, because:
           $REASONS"
           elif [ "$OUTCOME" = wait ]; then
-            gh pr merge "$PR" --disable-auto 2>/dev/null || true
+            helpers/disarm.sh "$PR"
             label --remove-label needs-maintainer
             note="**Waiting**, auto-merge off: every check holds, and
           $REASONS
           The scheduled run that finds it past the hold arms it."
           else
-            gh pr merge "$PR" --disable-auto 2>/dev/null || true
+            helpers/disarm.sh "$PR"
             note="**Auto-merge is not armed.** This pull request needs a person, because:
           $(printf -- '- %s\n' "${refusals[@]}")"
           fi

@@ -15,9 +15,12 @@
 #   - the run is on main, and the pull request is `pin/nife` in this repository, opened by the
 #     automation App (`nife-smelter[bot]`), with the head this run pushed (`--match-head-commit`);
 #   - the diff touches only the `commit` values of pins.toml and the `[package_digest]` lines of
-#     existing recipes (`helpers/pins.py only-bump`).
-# arm.yml judges each push again with main's `only-bump`, and disarms a head it refuses.
-# Otherwise it disarms the pull request and says why in its body and the run's summary. The App
+#     existing recipes (`helpers/pins.py only-bump`);
+#   - each pin is on its repository's main (`helpers/pins.py on-main`), which a `commit` typed into
+#     a manual dispatch need not be.
+# Otherwise it disarms the pull request and says why in its body and the run's summary. arm.yml
+# judges each push again with main's copy of the last two tests, and arms a head they accept
+# whatever this run decided, so a run that is not on main stops before it pushes. The App
 # token matters twice: it is what lets the pull request run the gate by itself, and a merge armed by
 # the App is pushed by the App, which starts `packages`; one armed with `github.token` would not.
 # The branch is force-pushed, so every run arms again. There is no hold label: holding a nife change
@@ -123,6 +126,13 @@ jobs:
     env:
       DRY_RUN: ${{ github.event_name == 'pull_request' }}
     steps:
+      - name: Refuse a run that is neither on main nor a pull request's dry run
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::pin bump runs from main only; this run is on $GITHUB_REF"
+            exit 1
+          fi
+
       - name: Refuse to propose without the automation App
         if: env.DRY_RUN != 'true'
         env:
@@ -239,17 +249,28 @@ jobs:
         env:
           NIFE_CC: clang-19
 
-      # The dry run's test of `only-bump`: the real bump (empty when there is none) must pass, and
-      # each fake diff below must be refused. Nothing here is pushed.
+      # The dry run's test of `only-bump` and `on-main`: the real bump (empty when there is none)
+      # must pass both, and each fake below must be refused. Nothing here is pushed.
       - name: Check the auto-merge guard against the bump and fake diffs
         if: env.DRY_RUN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           commit() { git -c user.name=dry-run -c user.email=dry-run@invalid commit -q --allow-empty -m "$1"; }
           git add pins.toml recipes
           commit "dry-run bump"
           helpers/pins.py only-bump HEAD^ HEAD
+          helpers/pins.py on-main HEAD
           echo "accepted: the bump"
+          helpers/pins.py set nife "$(printf '0%.0s' {1..40})"
+          git add pins.toml
+          commit "a commit that is not on nife's main"
+          if helpers/pins.py on-main HEAD; then
+            echo "::error::on-main accepted a commit that is not on nife's main"
+            exit 1
+          fi
+          git reset -q --hard HEAD^
           refuse() {
             git add -A README.md pins.toml recipes
             commit "$1"
@@ -365,6 +386,9 @@ jobs:
           if ! diff="$(helpers/pins.py only-bump HEAD^ HEAD)"; then
             while IFS= read -r line; do refusals+=("$line"); done <<< "$diff"
           fi
+          if ! unmerged="$(helpers/pins.py on-main HEAD)"; then
+            while IFS= read -r line; do refusals+=("$line"); done <<< "$unmerged"
+          fi
 
           if [ ${#refusals[@]} -eq 0 ]; then
             gh pr merge "$PR" --auto --merge --match-head-commit "$PUSHED"
@@ -373,7 +397,7 @@ jobs:
           \`gh pr merge pin/nife --disable-auto\`; the next scheduled run arms its new head again."
             echo "Armed auto-merge on #$PR at $PUSHED." >> "$GITHUB_STEP_SUMMARY"
           else
-            gh pr merge "$PR" --disable-auto 2>/dev/null || true
+            helpers/disarm.sh "$PR"
             reasons="$(printf -- '- %s\n' "${refusals[@]}")"
             note="**Auto-merge is not armed.** This pull request needs a person, because:
           $reasons"

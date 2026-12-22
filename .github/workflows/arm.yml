@@ -7,8 +7,9 @@
 # helpers/pins.py and no file of the pull request.
 #
 # **Which paths our app may change.** Always the caller workflows. pins.toml and the recipes only on
-# `pin/nife`, and only for a head that `helpers/pins.py only-bump` accepts: `commit` values in
-# pins.toml and `[package_digest]` lines in existing recipes. The path list alone cannot say that, so
+# `pin/nife`, and only for a head that `helpers/pins.py only-bump` and `on-main` accept: `commit`
+# values in pins.toml, each on its repository's main, and `[package_digest]` lines in existing
+# recipes. The path list alone cannot say that, so
 # listing `recipes/*.toml` for every pull request would let the app arm a recipe's new source.
 # When the `paths` job refuses or fails, those files are not listed, and the pull request is not
 # armed, or is disarmed.
@@ -53,24 +54,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # The event's head, not the branch's: the called workflow acts only while the two are equal.
-      - name: Read the pull request's diff with main's only-bump
+      - name: Read the pull request's diff with main's pins.py
         id: bump
         env:
           HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git fetch -q origin "$HEAD"
           base="$(git merge-base HEAD "$HEAD")"
-          if refusals="$(helpers/pins.py only-bump "$base" "$HEAD")"; then
+          if refusals="$(helpers/pins.py only-bump "$base" "$HEAD" && helpers/pins.py on-main "$HEAD")"; then
             {
               echo "pin<<END"
               echo "pins.toml"
               echo "recipes/*.toml"
               echo "END"
             } >> "$GITHUB_OUTPUT"
-            echo "$HEAD is a pin bump and nothing else." >> "$GITHUB_STEP_SUMMARY"
+            echo "$HEAD is a pin bump to merged commits and nothing else." >> "$GITHUB_STEP_SUMMARY"
           else
-            printf '%s is not only a pin bump:\n%s\n' "$HEAD" "$refusals" >> "$GITHUB_STEP_SUMMARY"
+            printf '%s is not only a pin bump to merged commits:\n%s\n' "$HEAD" "$refusals" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   arm:
