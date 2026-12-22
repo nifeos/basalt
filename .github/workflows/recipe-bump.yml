@@ -136,8 +136,9 @@ jobs:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
           set -e
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The App that pushes this, as in recipe-build.yml and pin-bump.yml.
+          git config user.name  "nife-smelter[bot]"
+          git config user.email "333118759+nife-smelter[bot]@users.noreply.github.com"
           git commit -q --allow-empty -m "recipe build: $RECIPE $VERSION"
           git log -1 --format='%H %s'
           if [ "$DRY_RUN" = true ]; then

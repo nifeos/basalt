@@ -14,10 +14,11 @@ Usage:
 `get` prints in the KEY=VALUE shape GitHub Actions reads from $GITHUB_OUTPUT. `slug` is the
 `owner/name` form actions/checkout wants; only github.com repositories are accepted for now.
 
-`only-bump` is the pin-bump workflow's test before it arms auto-merge: every changed file is either
-pins.toml or an existing recipe, and a recipe changed only in the `key = "sha256:..."` lines of its
-`[package_digest]` table, with its other text byte-identical and its parsed tables equal. It prints
-one line per refusal and exits 1, so a reason can go straight into the pull request.
+`only-bump` is the pin-bump workflow's test before it arms auto-merge, and arm.yml's before it lets
+the app change these files: every changed file is either pins.toml or an existing recipe. pins.toml
+changed only in its `commit = "..."` lines, and a recipe only in the `key = "sha256:..."` lines of
+its `[package_digest]` table, with the other text byte-identical and the parsed tables equal. It
+prints one line per refusal and exits 1, so a reason can go straight into the pull request.
 
 Name and interface provisional.
 """
@@ -83,6 +84,7 @@ def set_commit(name, new):
         fail("the rewrite did not take; pins.toml is unchanged in meaning")
 
 
+COMMIT_LINE = re.compile(r'commit = "[0-9a-f]{40}"')
 DIGEST_LINE = re.compile(r'[A-Za-z0-9_]+ = "sha256:[0-9a-f]{64}"')
 TABLE_HEADER = re.compile(r"\s*\[([^\]]+)\]\s*")
 
@@ -132,17 +134,39 @@ def recipe_refusals(path, old_text, new_text):
     return refusals
 
 
+def pins_refusals(old_text, new_text):
+    name = MANIFEST.name
+
+    def rest(text):
+        return [None if COMMIT_LINE.fullmatch(line) else line for line in text.split("\n")]
+
+    refusals = []
+    if rest(old_text) != rest(new_text):
+        refusals.append(f"{name}: changed a line that is not a commit")
+    # As in recipe_refusals: the parse catches a commit line hidden in a multi-line string.
+    try:
+        tables_of = [tomllib.loads(text) for text in (old_text, new_text)]
+    except tomllib.TOMLDecodeError as error:
+        return refusals + [f"{name}: not valid TOML ({error})"]
+    for data in tables_of:
+        for entry in data.values():
+            if isinstance(entry, dict):
+                entry.pop("commit", None)
+    if tables_of[0] != tables_of[1]:
+        refusals.append(f"{name}: its parsed tables differ outside `commit`")
+    return refusals
+
+
 def only_bump(base, head):
     refusals = []
     for row in git("diff", "--name-status", "--no-renames", base, head).splitlines():
         status, path = row.split("\t", 1)
-        if status == "M" and path == MANIFEST.name:
-            continue
-        if status != "M" or not re.fullmatch(r"recipes/[^/]+\.toml", path):
+        is_manifest = path == MANIFEST.name
+        if status != "M" or not (is_manifest or re.fullmatch(r"recipes/[^/]+\.toml", path)):
             refusals.append(f"{path}: {status}, and only pins.toml and existing recipes may change")
             continue
         old, new = git("show", f"{base}:{path}"), git("show", f"{head}:{path}")
-        refusals += recipe_refusals(path, old, new)
+        refusals += pins_refusals(old, new) if is_manifest else recipe_refusals(path, old, new)
     for refusal in refusals:
         print(refusal)
     sys.exit(1 if refusals else 0)
