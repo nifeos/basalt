@@ -24,7 +24,6 @@ sys.path.insert(0, str(HELPERS))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import dry_runs  # found through the line above
-
 from test_workflow_caches import (  # found through the line above
     WORKFLOWS,
     code_lines,
@@ -185,6 +184,19 @@ class Verdict(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("RECIPE_BUMP_PLANNED", problems[0])
 
+    def test_each_proof_variable_is_required_of_a_successful_dry_run(self):
+        for key in dry_runs.DRY_RUNS:
+            for name in dry_runs.PROOFS[key]:
+                with self.subTest(key=key, name=name):
+                    env = environment()
+                    env[f"{key.upper()}_NEEDED"] = "true"
+                    env[f"{key.upper()}_RESULT"] = "success"
+                    env.update(PROOF[key])
+                    del env[name]
+                    problems = dry_runs.verdict(env)
+                    self.assertEqual(len(problems), 1)
+                    self.assertIn(name, problems[0])
+
     def test_a_dry_run_not_needed_that_ran_anyway_fails(self):
         for result in ["success", ""]:
             with self.subTest(result or "missing"):
@@ -217,7 +229,7 @@ class Verdict(unittest.TestCase):
         env = dict(environment(), PATH=os.environ.get("PATH", ""))
         env.update({"RECIPE_BUILD_NEEDED": "true", "RECIPE_BUILD_RESULT": "failure"})
         done = subprocess.run([sys.executable, str(HELPERS / "dry_runs.py"), "verdict"],
-                              env=env, capture_output=True, text=True)
+                              env=env, capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 1)
         self.assertIn("::error::", done.stdout)
         self.assertIn(dry_runs.LABELS["recipe_build"], done.stdout)
@@ -225,7 +237,7 @@ class Verdict(unittest.TestCase):
     def test_the_command_passes_and_says_what_was_not_needed(self):
         env = dict(environment(), PATH=os.environ.get("PATH", ""))
         done = subprocess.run([sys.executable, str(HELPERS / "dry_runs.py"), "verdict"],
-                              env=env, capture_output=True, text=True)
+                              env=env, capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 0)
         self.assertEqual(done.stdout.splitlines(),
                          [f"{dry_runs.LABELS[key]}: not needed" for key in dry_runs.DRY_RUNS])
