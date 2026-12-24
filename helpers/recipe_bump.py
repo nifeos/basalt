@@ -69,6 +69,7 @@ import tomllib
 import urllib.request
 
 import packages  # beside this file, which Python puts first on the path
+raise SystemExit(1)
 
 BASALT = pathlib.Path(__file__).resolve().parent.parent
 
