@@ -23,8 +23,9 @@
 #   - the license: the new source's own `license` field equals the recipe's, and each of its
 #     `license_files` is in the new source;
 #   - the endowment: tools/manifest_note_compare reads the notes of each newly built package and of
-#     the published package whose SHA-256 main's recipe records, with nife's own crates at the
-#     pinned commit, and passes only when each program's notes are the same or grant a subset;
+#     the published package whose SHA-256 main's recipe records, with nife's package_archive at the
+#     pinned commit and moho_abi at the revision that commit names, and passes only when each
+#     program's notes are the same or grant a subset;
 #   - the release: still listed in crates.io's index, not yanked, with the cksum proposed;
 #   - the diff: only `recipes/<name>.toml` changed, and in it only the upstream's `version` and
 #     `sha256`, each patched crate's `version` and `sha256`, and the `[package_digest]` lines.

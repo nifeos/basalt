@@ -54,7 +54,8 @@ does not know basalt exists.
   new `Cargo.lock` and the patch file left as it is. It arms auto-merge only when the patch still
   applies, the upstream's license and license files match the recipe, each new package's manifest
   note grants no more than that of the published package main's recipe names
-  (tools/manifest_note_compare, built from nife's own crates at the pin), the release is still
+  (tools/manifest_note_compare, built from nife's crates at the pin and moho_abi at the revision
+  nife names), the release is still
   listed and not yanked, and the diff is only those version and digest lines; a failed check
   leaves the pull request open with the label `needs-maintainer`. The run on main only plans; it
   pushes an empty commit to `recipe-build/<name>`, and
