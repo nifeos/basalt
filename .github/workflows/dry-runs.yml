@@ -21,8 +21,9 @@
 # disagree, and is a failure.
 #
 # **Nothing here can write.** Every called workflow keeps `contents: read`, receives no secret and
-# pushes nothing; this workflow's jobs hold `contents: read` too. `workflow_dispatch` runs every dry
-# run by hand, which is how one is checked without a pull request.
+# pushes nothing; this workflow's jobs hold `contents: read` too. `workflow_dispatch` runs every
+# dry run by hand from a branch other than main, which is how one is checked without a pull
+# request; a dry run on main is refused, because it would run a release's code in a run on main.
 #
 # Names provisional: this file, the workflow and its jobs. The one exception is the job name
 # `the dry runs this change needs`: it is the required check's name, and does not change once the
@@ -65,8 +66,9 @@ jobs:
           if [ -z "$BASE" ]; then
             echo "Started by hand: running every dry run."
             helpers/dry_runs.py plan --all | tee -a "$GITHUB_OUTPUT"
+          # HEAD is the pull request's merge commit and HEAD^1 is the main it merges into.
           else
-            helpers/dry_runs.py plan "$BASE" HEAD | tee -a "$GITHUB_OUTPUT"
+            helpers/dry_runs.py plan HEAD^1 HEAD | tee -a "$GITHUB_OUTPUT"
           fi
 
   recipe-build:

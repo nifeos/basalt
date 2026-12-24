@@ -89,10 +89,12 @@ on:
         description: "the SHA-256 of the note tool the note-tool job built"
         value: ${{ jobs.note-tool.outputs.sha256 }}
       build_planned:
-        description: "whether the build job planned work"
+        description: "the build job's plan step's `skip`: `true` when there was nothing to
+          build, `false` when there was, empty when the step did not run"
         value: ${{ jobs.build.outputs.planned }}
       propose_planned:
-        description: "whether the propose job planned work"
+        description: "the propose job's plan step's `skip`: `true` when there was nothing to
+          propose, `false` when there was, empty when the step did not run"
         value: ${{ jobs.propose.outputs.planned }}
 
 # Never cancelled: a run stopped between its push and its arm would leave a pull request that no
@@ -132,6 +134,10 @@ jobs:
         run: |
           set -e
           if [ "$DRY_RUN" = true ]; then
+            if [ "$GITHUB_REF" = refs/heads/main ]; then
+              echo "::error::a dry run builds a release's code, so it never runs on main"
+              exit 1
+            fi
             note_tool_only=false
             recipes="$(helpers/recipe_bump.py watched)"
             if [ "$NOTE_TOOL_ONLY" = true ]; then

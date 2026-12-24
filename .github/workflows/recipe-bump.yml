@@ -69,7 +69,8 @@ on:
         description: "the watched recipes the plan job considered"
         value: ${{ jobs.watched.outputs.recipes }}
       planned:
-        description: "whether the plan job planned work"
+        description: "the plan job's plan step's `skip`: `true` when there was nothing to propose,
+          `false` when there was, empty when the step did not run"
         value: ${{ jobs.plan.outputs.planned }}
 
 concurrency:

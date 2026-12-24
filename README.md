@@ -251,7 +251,8 @@ commit=e2ee497174609a23288898a355c933d639dda53c
 - **A change to a pin builds the note tool at the new pin.** Any pull request that moves
   `pins.toml`, and so nife or the record, builds the note tool at the pin it proposes, so a broken
   note tool holds back a nife pin update and a record pin update until it is fixed. That is
-  intended: before this change the breakage went unseen.
+  intended: the note tool is built from nife at the pin, so a broken note tool shows on the pull
+  request that moves the pin.
 - **The base packages enter no published index yet.** `build` skips `recipes/base.toml`, whose
   packages are the pin's own `base-packages` output rather than a program a recipe builds, and the
   `composed` job keeps its repository on its own runner. So nothing yet writes the base into

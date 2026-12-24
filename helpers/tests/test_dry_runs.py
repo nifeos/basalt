@@ -251,6 +251,11 @@ class TheCheck(unittest.TestCase):
         before_jobs = "\n".join(code_lines(self.DRY_RUNS.split("jobs:", 1)[0].splitlines()))
         self.assertNotIn("paths:", before_jobs)
 
+    def test_the_plan_compares_the_pull_requests_own_changes(self):
+        block = "\n".join(job_block(self.DRY_RUNS, "plan"))
+        self.assertIn("helpers/dry_runs.py plan HEAD^1 HEAD", block)
+        self.assertNotIn('helpers/dry_runs.py plan "$BASE" HEAD', block)
+
     def test_the_workflows_are_called_instead_of_path_filtered(self):
         expected = {
             "recipe-build.yml": ["push", "workflow_call"],

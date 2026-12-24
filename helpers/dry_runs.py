@@ -154,7 +154,7 @@ def verdict(env):
         result = env.get(f"{prefix}_RESULT", "") or "missing"
         if was_needed == "true":
             if result != "success":
-                problems.append(f"{label}: needed, but it {result}")
+                problems.append(f"{label}: needed, but its result was {result}")
                 continue
             missing = reported(key, env)
             if missing:
@@ -163,7 +163,7 @@ def verdict(env):
                     f"({', '.join(missing)} empty)"
                 )
         elif result != "skipped":
-            problems.append(f"{label}: not needed, but it {result}")
+            problems.append(f"{label}: not needed, but its result was {result}")
     return problems
 
 
