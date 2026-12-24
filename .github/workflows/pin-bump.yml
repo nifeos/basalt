@@ -91,8 +91,6 @@
 # Names provisional: the file, the workflow, the job, the `record-followup` job (named
 # `file the record follow-up`), the branch `pin/nife` and the label `main-red` (minted in
 # nifeos/agent_workflow#547).
-#
-# Names provisional: the file, the workflow, the job and the branch `pin/nife`.
 name: pin bump
 
 on:

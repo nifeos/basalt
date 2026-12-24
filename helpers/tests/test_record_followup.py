@@ -100,7 +100,7 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
                 GITHUB_STEP_SUMMARY=str(temp / "summary"),
             )
             done = subprocess.run(
-                ["bash", "-e", str(temp / "step.sh")], env=env, capture_output=True, text=True
+                ["bash", "-e", str(temp / "step.sh")], env=env, capture_output=True, text=True, check=False
             )
             calls = [json.loads(line) for line in (temp / "calls").read_text().splitlines()]
             return done, calls, (temp / "summary").read_text()
