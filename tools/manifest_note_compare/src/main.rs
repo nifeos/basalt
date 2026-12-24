@@ -152,7 +152,8 @@ fn compare_manifests(served: &[u8], built: &[u8]) -> Verdict {
         }
     };
     // Every field by name, with no `..`: a field nife adds to the manifest fails to compile here
-    // rather than passing unread.
+    // rather than passing unread. A field that travels in a note of its own is not caught here:
+    // `notes` must read that note, as it does `OWNER_GRANTS`.
     let Manifest {
         program_argument,
         memory_grant,
@@ -479,5 +480,59 @@ mod tests {
             compare_notes(&bare(&SERVED), &grants),
             Verdict::Held(_)
         ));
+    }
+
+    /// A minimal x86_64 program `static_elf` reads, carrying one `nife` note of each type given.
+    fn program(carried: &[(u32, &[u8])]) -> Vec<u8> {
+        let mut segment = Vec::new();
+        for (kind, descriptor) in carried {
+            segment.extend((OWNER.len() as u32 + 1).to_le_bytes());
+            segment.extend((descriptor.len() as u32).to_le_bytes());
+            segment.extend(kind.to_le_bytes());
+            segment.extend(OWNER);
+            segment.resize(segment.len().next_multiple_of(4) + 4, 0);
+            segment.extend(*descriptor);
+            segment.resize(segment.len().next_multiple_of(4), 0);
+        }
+        let mut elf = b"\x7fELF\x02\x01\x01".to_vec();
+        elf.resize(16, 0);
+        elf.extend(2u16.to_le_bytes()); // ET_EXEC
+        elf.extend(62u16.to_le_bytes()); // EM_X86_64
+        elf.extend(1u32.to_le_bytes());
+        elf.extend(0u64.to_le_bytes()); // entry
+        elf.extend(64u64.to_le_bytes()); // program headers
+        elf.extend(0u64.to_le_bytes()); // section headers
+        elf.extend(0u32.to_le_bytes());
+        for v in [64u16, 56, 2, 64, 0, 0] {
+            elf.extend(v.to_le_bytes());
+        }
+        let note = segment.len() as u64;
+        // An executable PT_LOAD that holds the entry, then the PT_NOTE.
+        for (kind, flags, fields) in [
+            (1u32, 5u32, [0u64, 0, 0, 64, 64, 4096]),
+            (4, 4, [176, 0, 0, note, note, 4]),
+        ] {
+            elf.extend(kind.to_le_bytes());
+            elf.extend(flags.to_le_bytes());
+            for v in fields {
+                elf.extend(v.to_le_bytes());
+            }
+        }
+        elf.extend(segment);
+        elf
+    }
+
+    #[test]
+    fn an_owner_grants_note_in_a_program_holds() {
+        let manifest = encode(&SERVED);
+        let grants = encode_owner_grants(&Manifest {
+            reboot: true,
+            ..SERVED
+        });
+        let served = program(&[(MANIFEST, &manifest)]);
+        let built = program(&[(MANIFEST, &manifest), (OWNER_GRANTS, &grants)]);
+        let (served, built) = (notes(&served).unwrap(), notes(&built).unwrap());
+        assert_eq!(served.manifest, Some(manifest.as_slice()));
+        assert!(matches!(compare_notes(&served, &built), Verdict::Held(_)));
     }
 }
