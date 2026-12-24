@@ -499,6 +499,7 @@ jobs:
           private-key: ${{ secrets.AUTOMATION_APP_KEY }}
           owner: nifeos
           repositories: record
+          permission-issues: write
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -575,7 +576,7 @@ jobs:
         id: lint
         if: steps.moved.outputs.run == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           pin="$(helpers/pins.py get nife | sed -n 's/^commit=//p')"

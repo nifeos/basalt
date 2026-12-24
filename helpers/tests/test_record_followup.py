@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import pairwise
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -59,13 +60,17 @@ def followup_job():
     return next(block for name, block, _ in jobs(text) if name == "record-followup")
 
 
-def mint_step():
-    """The lines of that job's step that mints the App's token."""
+def followup_steps():
+    """Each step of that job, as its lines."""
     block = followup_job()
     starts = [i for i, line in enumerate(block) if line.startswith("      - ")] + [len(block)]
-    steps = [block[start:end] for start, end in zip(starts, starts[1:])]
+    return [block[start:end] for start, end in pairwise(starts)]
+
+
+def mint_step():
+    """The lines of the step that mints the App's token."""
     uses = "uses: actions/create-github-app-token@"
-    return next(step for step in steps if any(uses in line for line in step))
+    return next(step for step in followup_steps() if any(uses in line for line in step))
 
 
 def step_script():
@@ -192,10 +197,16 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
         self.assert_a_new_issue_is_labelled(done, calls)
 
     def test_the_token_covers_the_record(self):
-        """A stand-in `gh` cannot see a token's scope, so this reads the mint step's text."""
+        """A stand-in `gh` cannot see a token's scope, so this reads the workflow's text: what
+        the token may do, and that only the step that files the issue takes it."""
         step = mint_step()
         self.assertIn("          owner: nifeos", step)
         self.assertIn("          repositories: record", step)
+        self.assertIn("          permission-issues: write", step)
+        use = "steps.app-token.outputs.token"
+        self.assertEqual("\n".join(followup_job()).count(use), 1)
+        users = [s[0] for s in followup_steps() if any(use in line for line in s)]
+        self.assertEqual(users, ["      - name: Open or update the record issue"])
 
 
 if __name__ == "__main__":
