@@ -323,3 +323,5 @@ commit=e2ee497174609a23288898a355c933d639dda53c
 - **The kept "images" are the test images**, the kernels the system test boots and their program
   archives, not an installable image. A red that fails before the images are built (a host test, a
   compile error) keeps nothing.
+
+Proof for #298: this change touches README.md only.
