@@ -12,14 +12,14 @@
 //! when its bytes are; otherwise both are decoded, and the built one is narrower only when every
 //! yes-or-no grant it asks for the served one asked for too, its index store access is no wider,
 //! its zones are among the served zones (or the served one asked for the root zone, any name), it
-//! asks to run as a service only if the served one did, and every other field is equal. The
-//! subtree grant note and the verb table must be byte-identical, absent from both counting as
-//! identical. A program the served package does not carry, a note either side cannot decode, and a
-//! note on one side only all hold.
+//! asks to run as a service only if the served one did, and every other field is equal. The owner
+//! grants note, the subtree grant note and the verb table must be byte-identical, absent from both
+//! counting as identical. A program the served package does not carry, a note either side cannot
+//! decode, and a note on one side only all hold.
 //!
 //! Name provisional: the program and its output.
 
-use moho_abi::capability_manifest_note::{MANIFEST, OWNER, SUBTREE_GRANTS, VERBS};
+use moho_abi::capability_manifest_note::{MANIFEST, OWNER, OWNER_GRANTS, SUBTREE_GRANTS, VERBS};
 use moho_abi::grant::{IndexStoreDeclaration, Manifest};
 use std::process::ExitCode;
 
@@ -34,9 +34,10 @@ enum Verdict {
     Held(Vec<String>),
 }
 
-/// A program's three notes, as `static_elf` finds them, or why they could not be read.
+/// A program's four notes, as `static_elf` finds them, or why they could not be read.
 struct Notes<'a> {
     manifest: Option<&'a [u8]>,
+    owner_grants: Option<&'a [u8]>,
     subtree_grants: Option<&'a [u8]>,
     verbs: Option<&'a [u8]>,
 }
@@ -58,6 +59,7 @@ fn notes(elf: &[u8]) -> Result<Notes<'_>, String> {
     };
     Ok(Notes {
         manifest: read(MANIFEST)?,
+        owner_grants: read(OWNER_GRANTS)?,
         subtree_grants: read(SUBTREE_GRANTS)?,
         verbs: read(VERBS)?,
     })
@@ -85,6 +87,9 @@ fn compare_notes(served: &Notes<'_>, built: &Notes<'_>) -> Verdict {
     let mut narrower = Vec::new();
     if served.subtree_grants != built.subtree_grants {
         held.push("its subtree grant note changed".to_string());
+    }
+    if served.owner_grants != built.owner_grants {
+        held.push("its owner grants note changed".to_string());
     }
     if served.verbs != built.verbs {
         held.push("its verb table changed".to_string());
@@ -302,7 +307,9 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moho_abi::capability_manifest_note::{encode, encode_zoned, zoned_descriptor_size_bytes};
+    use moho_abi::capability_manifest_note::{
+        encode, encode_owner_grants, encode_zoned, zoned_descriptor_size_bytes,
+    };
     use moho_abi::grant::*;
 
     /// A program that asks for its output, its exit report, the clock and entropy: the served
@@ -336,6 +343,7 @@ mod tests {
     fn bare(m: &Manifest) -> Notes<'static> {
         Notes {
             manifest: Some(Vec::leak(encode(m).to_vec())),
+            owner_grants: None,
             subtree_grants: None,
             verbs: None,
         }
@@ -397,6 +405,7 @@ mod tests {
         );
         Notes {
             manifest: Some(Vec::leak(d.to_vec())),
+            owner_grants: None,
             subtree_grants: None,
             verbs: None,
         }
@@ -416,6 +425,7 @@ mod tests {
         broken[0] = 9;
         let built = Notes {
             manifest: Some(&broken),
+            owner_grants: None,
             subtree_grants: None,
             verbs: None,
         };
@@ -426,9 +436,26 @@ mod tests {
     }
 
     #[test]
+    fn a_new_owner_grants_note_holds() {
+        let mut grants = bare(&SERVED);
+        grants.owner_grants = Some(Vec::leak(
+            encode_owner_grants(&Manifest {
+                reboot: true,
+                ..SERVED
+            })
+            .to_vec(),
+        ));
+        assert!(matches!(
+            compare_notes(&bare(&SERVED), &grants),
+            Verdict::Held(_)
+        ));
+    }
+
+    #[test]
     fn a_note_on_one_side_only_holds() {
         let none = Notes {
             manifest: None,
+            owner_grants: None,
             subtree_grants: None,
             verbs: None,
         };
@@ -438,6 +465,12 @@ mod tests {
         ));
         assert!(matches!(
             compare_notes(&bare(&SERVED), &none),
+            Verdict::Held(_)
+        ));
+        let mut owners = bare(&SERVED);
+        owners.owner_grants = Some(&[1, 0, 0, 0, 1, 0]);
+        assert!(matches!(
+            compare_notes(&owners, &bare(&SERVED)),
             Verdict::Held(_)
         ));
         let mut grants = bare(&SERVED);
