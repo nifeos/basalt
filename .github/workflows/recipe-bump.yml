@@ -19,8 +19,9 @@
 # `gh pr merge recipe/<name> --disable-auto`, which lasts until the next scheduled run (daily at
 # 07:23 UTC); to hold longer, list it in helpers/recipe_bump.py's NOT_WATCHED with its reason.
 #
-# On a pull request that touches this file or the helpers, it plans as a dry run and pushes
-# nothing; recipe-build.yml's own dry run builds.
+# **The dry run.** `dry-runs.yml` calls this workflow as a reusable dry run, for a pull request that
+# changes a path `helpers/dry_runs.py` names: it plans and pushes nothing, and recipe-build.yml's
+# own dry run builds.
 #
 # Names provisional: the file, the workflow, the jobs, the branches `recipe/<name>` and
 # `recipe-build/<name>`, and the label.
@@ -39,15 +40,41 @@ on:
         description: "a release to propose instead of the newest past the hold (needs `recipe`)"
         required: false
         default: ""
-  pull_request:
-    paths:
-      - .github/workflows/recipe-bump.yml
-      - helpers/recipe_bump.py
-      - helpers/tests/**
-      - tools/manifest_note_compare/**
+  workflow_call:
+    inputs:
+      dry_run:
+        description: "run as a dry run even when the caller's event is not pull_request"
+        required: false
+        type: boolean
+        default: false
+      recipe:
+        description: "one watched recipe (by file stem) instead of every watched one"
+        required: false
+        type: string
+        default: ""
+      version:
+        description: "a release to propose instead of the newest past the hold (needs `recipe`)"
+        required: false
+        type: string
+        default: ""
+    # No caller passes these: a real run starts from its own event and reads the repository's
+    # secrets, and the dry runs mint no token.
+    secrets:
+      AUTOMATION_APP_ID:
+        required: false
+      AUTOMATION_APP_KEY:
+        required: false
+    outputs:
+      recipes:
+        description: "the watched recipes the plan job considered"
+        value: ${{ jobs.watched.outputs.recipes }}
+      planned:
+        description: "the plan job's plan step's `skip`: `true` when there was nothing to propose,
+          `false` when there was, empty when the step did not run"
+        value: ${{ jobs.plan.outputs.planned }}
 
 concurrency:
-  group: recipe-bump-${{ github.ref }}
+  group: recipe-bump-${{ inputs.dry_run && 'dry-run-' || '' }}${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -65,9 +92,11 @@ jobs:
         with:
           persist-credentials: false
       # A dispatch from a branch would push and edit the pull request with that branch's helpers.
-      - name: Refuse a run that is neither on main nor a pull request's dry run
+      - name: Refuse a run that is neither on main nor a dry run
+        env:
+          DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+          if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::recipe bump runs from main only; this run is on $GITHUB_REF"
             exit 1
           fi
@@ -96,13 +125,15 @@ jobs:
     if: needs.watched.outputs.recipes != '[]'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    outputs:
+      planned: ${{ steps.plan.outputs.skip }}
     strategy:
       fail-fast: false
       matrix:
         recipe: ${{ fromJSON(needs.watched.outputs.recipes) }}
     env:
       AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID }}
-      DRY_RUN: ${{ github.event_name == 'pull_request' }}
+      DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
       RECIPE: ${{ matrix.recipe }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

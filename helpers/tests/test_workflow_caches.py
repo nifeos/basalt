@@ -87,13 +87,23 @@ def triggers(text):
 
 class ReleaseCodeNeverRunsOnMain(unittest.TestCase):
     """A run on main saves cache entries every branch restores, so the scheduled bump only plans,
-    and the release builds in recipe-build.yml, which only a push to `recipe-build/<name>` or a
-    pull request's dry run starts."""
+    and the release builds in recipe-build.yml, which only a push to `recipe-build/<name>`, or a
+    call from dry-runs.yml as a dry run, starts."""
 
     def test_the_build_workflow_starts_only_off_main(self):
         text = (WORKFLOWS / "recipe-build.yml").read_text()
-        self.assertEqual(triggers(text), ["push", "pull_request"])
+        self.assertEqual(triggers(text), ["push", "workflow_call"])
         self.assertIn('    branches: ["recipe-build/**"]', text)
+
+    def test_a_dry_run_on_main_is_refused(self):
+        text = "\n".join(code_lines((WORKFLOWS / "recipe-build.yml").read_text().splitlines()))
+        branch = text.index('if [ "$DRY_RUN" = true ]; then')
+        guard = text.index('if [ "$GITHUB_REF" = refs/heads/main ]; then')
+        self.assertLess(branch, guard)
+        self.assertLess(guard, text.index("note_tool_only=false"))
+        self.assertIn(
+            "::error::a dry run builds a release's code, so it never runs on main", text
+        )
 
     def test_the_scheduled_bump_builds_nothing(self):
         text = "\n".join(code_lines((WORKFLOWS / "recipe-bump.yml").read_text().splitlines()))
@@ -111,13 +121,17 @@ class NoCacheAnywhere(unittest.TestCase):
         }
         for job in [
             ("publish.yml", "publish"),
-            ("recipe-build.yml", "propose"),
             ("codeql.yml", "analyze"),
         ]:
             self.assertIn(job, seen)
         self.assertNotIn(("recipe-build.yml", "build"), seen)
+        # Its writes go through the App's token, so its own token stays read-only, and dry-runs.yml
+        # calls it from a read-only caller.
+        self.assertNotIn(("recipe-build.yml", "propose"), seen)
         # Its writes go through the App's token, so its own token stays read-only.
         self.assertNotIn(("pin-bump.yml", "propose"), seen)
+        dry_runs = (WORKFLOWS / "dry-runs.yml").read_text()
+        self.assertEqual([name for name, _, privileged in jobs(dry_runs) if privileged], [])
 
     def test_a_job_inherits_the_workflows_write_permission(self):
         text = "permissions:\n  contents: write\njobs:\n  one:\n    steps:\n"

@@ -63,12 +63,13 @@
 # the bot wrote is checked by an independent build, and a reviewer reads the digest lines in the
 # diff. The job runs on the arm64 pool, where `packages` builds.
 #
-# On a pull request that touches this file or helpers/pins.py, the job runs as a dry run: it reads
-# nife's main, rewrites the pins and the digests in its own checkout and prints the diff, and pushes
-# nothing. That is this workflow's own test, though it proves only that the build runs and rewrites
-# the tables: that the digests reproduce is proven by `packages` on the first real bump. The dry run
-# also commits the bump locally and checks that `only-bump` accepts it and refuses each fake diff it
-# must refuse. The identity checks need a real pull request, and are proven by the first real run.
+# **The dry run.** `dry-runs.yml` calls this workflow as a reusable dry run, for a pull request that
+# changes a path `helpers/dry_runs.py` names: it reads nife's main, rewrites the pins and the digests
+# in its own checkout and prints the diff, and pushes nothing. That is this workflow's own test,
+# though it proves only that the build runs and rewrites the tables: that the digests reproduce is
+# proven by `packages` on the first real bump. The dry run also commits the bump locally and checks
+# that `only-bump` accepts it and refuses each fake diff it must refuse. The identity checks need a
+# real pull request, and are proven by the first real run.
 #
 # **The record follow-up, after the pin lands.** A moved nife pin can turn `nifeos/record`'s
 # `script/lint` red in sections nobody edited, because the record checks against the nife commit
@@ -77,9 +78,9 @@
 # checks out `nifeos/record` at main, verifies it reads the same pin, runs its `script/lint` there,
 # and opens or updates one open issue in `nifeos/record` carrying the failing sections, the nife pin
 # commit and the record commit. A later run for the same pin updates that issue; closing it belongs
-# to the record owner. A red record never blocks the pin or fails it. On a pull request the same job
-# is the dry run: it lints against the checkout's pin and prints the title and body it would write,
-# and files nothing. The follow-up job's name is provisional.
+# to the record owner. A red record never blocks the pin or fails it. In a dry run the same job lints
+# against the checkout's pin and prints the title and body it would write, and files nothing. The
+# follow-up job's name is provisional.
 #
 # Names provisional: the file, the workflow, the job, the `record-followup` job (named
 # `file the record follow-up`) and the branch `pin/nife`.
@@ -98,17 +99,38 @@ on:
         default: ""
   repository_dispatch:
     types: [record-merged]
-  pull_request:
-    paths:
-      - .github/workflows/pin-bump.yml
-      - helpers/pins.py
 
   push:
     branches: [main]
     paths: [pins.toml]
 
+  workflow_call:
+    inputs:
+      dry_run:
+        description: "run as a dry run even when the caller's event is not pull_request"
+        required: false
+        type: boolean
+        default: false
+      commit:
+        description: "nife commit to propose instead of main's head (full 40-character id)"
+        required: false
+        type: string
+        default: ""
+    # No caller passes these: a real run starts from its own event and reads the repository's
+    # secrets, and the dry runs mint no token.
+    secrets:
+      AUTOMATION_APP_ID:
+        required: false
+      AUTOMATION_APP_KEY:
+        required: false
+    outputs:
+      planned:
+        description: "the propose job's plan step's `skip`: `true` when there was nothing to
+          propose, `false` when there was, empty when the step did not run"
+        value: ${{ jobs.propose.outputs.planned }}
+
 concurrency:
-  group: pin-bump-${{ github.event_name }}-${{ github.ref }}
+  group: pin-bump-${{ inputs.dry_run && 'dry-run-' || '' }}${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
@@ -123,12 +145,13 @@ jobs:
     outputs:
       pr: ${{ steps.push.outputs.pr }}
       head: ${{ steps.push.outputs.head }}
+      planned: ${{ steps.plan.outputs.skip }}
     env:
-      DRY_RUN: ${{ github.event_name == 'pull_request' }}
+      DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
     steps:
-      - name: Refuse a run that is neither on main nor a pull request's dry run
+      - name: Refuse a run that is neither on main nor a dry run
         run: |
-          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+          if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::pin bump runs from main only; this run is on $GITHUB_REF"
             exit 1
           fi
@@ -445,7 +468,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
-      DRY_RUN: ${{ github.event_name == 'pull_request' }}
+      DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
     steps:
       - name: Refuse the record follow-up without the automation App
         if: env.DRY_RUN != 'true'
