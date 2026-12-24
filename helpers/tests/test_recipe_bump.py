@@ -7,7 +7,7 @@ Run from the repository root:
     python3 -m unittest discover -s helpers/tests
 
 The note comparison's own cases (same, narrower, wider, undecodable) are tested in
-tools/manifest_note_compare against nife's encoder; here its output is a fixture, read as the
+tools/manifest_note_compare against moho_abi's encoder; here its output is a fixture, read as the
 workflow reads it.
 
 Name provisional.
@@ -42,6 +42,9 @@ RECIPE = {
 NOW = datetime.datetime(2026, 11, 25, 12, tzinfo=UTC)
 PAST_HOLD = datetime.datetime(2026, 7, 22, tzinfo=UTC)
 INSIDE_HOLD = datetime.datetime(2026, 11, 29, 23, tzinfo=UTC)
+
+# The `moho_abi` line nife's `crates/program_asks/Cargo.toml` carries at the pin.
+MOHO_ABI_LINE = 'moho_abi = { version = "0.1.0-pre.2", git = "https://github.com/nifeos/moho_abi", rev = "9151e33b5d5a9dcc4f550cc215cfbbae8b710afc" }'
 
 
 def patch_entry(name):
@@ -484,6 +487,75 @@ class TheDecisionsOutput(unittest.TestCase):
     def test_a_reason_holding_the_delimiter_is_refused(self):
         with quiet(), self.assertRaises(SystemExit):
             recipe_bump.output_lines("hold", ["build: REASONS_guess"], delimiter="REASONS_guess")
+
+
+class TheNoteTool(unittest.TestCase):
+    """`note_tool` reads the moho_abi revision from nife's program_asks, and refuses without it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = pathlib.Path(self.tmp.name)
+        self.nife = root / "nife"
+        self.tool = root / "manifest_note_compare"
+        (self.nife / "crates" / "program_asks").mkdir(parents=True)
+        self.tool.mkdir()
+        self.manifest = self.tool / "Cargo.toml"
+        self.manifest.write_text(
+            "# The note tool.\n"
+            'moho_abi = { version = "0.1.0-pre.2", '
+            'git = "https://github.com/nifeos/moho_abi", rev = "old" }\n'
+        )
+        patcher = mock.patch.object(recipe_bump, "NOTE_TOOL", self.tool)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        runner = mock.patch.object(recipe_bump.subprocess, "run")
+        self.run = runner.start()
+        self.addCleanup(runner.stop)
+
+    def program_asks(self, text):
+        (self.nife / "crates" / "program_asks" / "Cargo.toml").write_text(text)
+
+    def test_it_copies_the_line_program_asks_names(self):
+        self.program_asks("[dependencies]\n" + MOHO_ABI_LINE + "\n")
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            recipe_bump.note_tool(self.nife)
+        lines = self.manifest.read_text().splitlines()
+        self.assertEqual([line for line in lines if line.startswith("moho_abi ")], [MOHO_ABI_LINE])
+        self.run.assert_called_once_with(
+            [
+                "cargo",
+                "build",
+                "--release",
+                "--manifest-path",
+                self.manifest,
+                "--target-dir",
+                self.tool / "target",
+            ],
+            check=True,
+        )
+        self.assertEqual(
+            out.getvalue().strip(),
+            str(self.tool / "target" / "release" / "manifest_note_compare"),
+        )
+
+    def test_it_refuses_a_nife_without_program_asks(self):
+        before = self.manifest.read_text()
+        with quiet(), self.assertRaises(SystemExit) as exit:
+            recipe_bump.note_tool(self.nife)
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(self.manifest.read_text(), before)
+        self.run.assert_not_called()
+
+    def test_it_refuses_a_program_asks_naming_no_moho_abi(self):
+        self.program_asks("[dependencies]\n")
+        before = self.manifest.read_text()
+        with quiet(), self.assertRaises(SystemExit) as exit:
+            recipe_bump.note_tool(self.nife)
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(self.manifest.read_text(), before)
+        self.run.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -3,9 +3,10 @@
 //!
 //! `manifest_note_compare <served.nifepkg> <built.nifepkg>` reads every program of the built
 //! package, finds the program of the same name in the served one, and compares the notes each
-//! carries, read and decoded by nife's own crates. It prints one line per program and exits 0 when
-//! every program's notes are the same or grant a subset, 1 when any program is held, and 2 when a
-//! package cannot be read at all.
+//! carries, read and decoded by `moho_abi::capability_manifest_note` and nife's
+//! `package_archive` crate. It prints one line per program and exits 0 when every program's
+//! notes are the same or grant a subset, 1 when any program is held, and 2 when a package cannot
+//! be read at all.
 //!
 //! The rule is conservative: what it cannot show to be narrower holds. A manifest note is the same
 //! when its bytes are; otherwise both are decoded, and the built one is narrower only when every
@@ -18,7 +19,7 @@
 //!
 //! Name provisional: the program and its output.
 
-use capability_manifest_note::{MANIFEST, OWNER, SUBTREE_GRANTS, VERBS};
+use moho_abi::capability_manifest_note::{MANIFEST, OWNER, SUBTREE_GRANTS, VERBS};
 use moho_abi::grant::{IndexStoreDeclaration, Manifest};
 use std::process::ExitCode;
 
@@ -117,13 +118,13 @@ fn index_access(i: IndexStoreDeclaration) -> u8 {
     }
 }
 
-/// Two manifest descriptors whose bytes differ, decoded with nife's decoder and compared.
+/// Two manifest descriptors whose bytes differ, decoded with `moho_abi`'s decoder and compared.
 fn compare_manifests(served: &[u8], built: &[u8]) -> Verdict {
     let decoded = |d| {
-        Ok::<_, capability_manifest_note::Error>((
-            capability_manifest_note::decode(d)?,
-            capability_manifest_note::zones(d)?,
-            capability_manifest_note::asks_service(d)?,
+        Ok::<_, moho_abi::capability_manifest_note::Error>((
+            moho_abi::capability_manifest_note::decode(d)?,
+            moho_abi::capability_manifest_note::zones(d)?,
+            moho_abi::capability_manifest_note::asks_service(d)?,
         ))
     };
     let (old, old_zones, old_service) = match decoded(served) {
@@ -301,7 +302,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use capability_manifest_note::{encode, encode_zoned, zoned_descriptor_size_bytes};
+    use moho_abi::capability_manifest_note::{encode, encode_zoned, zoned_descriptor_size_bytes};
     use moho_abi::grant::*;
 
     /// A program that asks for its output, its exit report, the clock and entropy: the served
