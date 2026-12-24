@@ -156,6 +156,8 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
     def test_a_new_issue_is_filed_then_labelled(self):
         done, calls, _ = self.follow_up()
         self.assert_a_new_issue_is_labelled(done, calls)
+        create = next(call for call in calls if call[:2] == ["label", "create"])
+        self.assertEqual(create[create.index("--color") + 1], "cc0000")
 
     def test_the_apps_open_issue_is_updated_and_labelled(self):
         for login in ["app/nife-smelter", "nife-smelter[bot]"]:

@@ -733,7 +733,7 @@ jobs:
           fi
           if ! gh api --silent repos/nifeos/record/labels/main-red; then
             # A refusal here does not end the step: setting the label below decides.
-            gh label create main-red --repo nifeos/record --color B60205 \
+            gh label create main-red --repo nifeos/record --color cc0000 \
               --description "Main is red here: the next pass seats this repository's owner first" || true
           fi
           if ! gh issue edit "$number" --repo nifeos/record --add-label main-red; then
