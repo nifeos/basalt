@@ -53,6 +53,7 @@ These checks are required before anything merges into `main`:
 | the two builds are byte-identical | both builds gave the same bytes |
 | hold / architect hold | `held-by-lane` is off, `needs-architect` is off or answered by `architect-ruled`, and no `Held on` line in the body names an unmerged pull request |
 | nife's main reads the pinned record | when the `[record]` pin moves or this check changes, nife main's record-reading lint sections, except those that run a cargo build, pass against the pinned record; otherwise it passes without checking |
+| the dry runs this change needs | the dry runs of `recipe-build.yml`, `recipe-bump.yml`, `pin-bump.yml` and `record-pin-bump.yml` whose inputs a pull request changed pass (a `pins.toml` change builds the note tool), and a pull request that changes none of those inputs passes without running one. Required once a maintainer adds it to the ruleset (#322). |
 
 Two more legs of the install job, `jig installs them (rg-threads-aarch64-riscv64)` and `jig
 installs them (rg-threads-x86_64)`, run nife's `rg-threads` rows on the same packages: `rg` walking

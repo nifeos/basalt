@@ -1,9 +1,12 @@
-"""Tests of the dry-run check: which dry runs a change needs (`helpers/dry_runs.py`), and whether
-the ones that were needed reported success.
+"""Tests of the dry-run check: which dry runs a change needs (`helpers/dry_runs.py`), whether the
+ones that were needed reported success, and the shape of `.github/workflows/dry-runs.yml`.
 
 The four dry runs used to start on a pull request through a `paths:` filter, which GitHub leaves
-pending when it does not match, so none of them could be a required check. These tests hold the
-plan's table and the verdict's rules, which the always-running check relies on.
+pending when it does not match, so none of them could be a required check. These tests hold the new
+shape: one check on every pull request, a plan inside it, and a verdict that fails when a dry run
+that was needed failed, was cancelled or did not report.
+
+The workflow tests read the files as text, as test_workflow_caches.py does.
 
 Name provisional.
 """
@@ -21,6 +24,13 @@ sys.path.insert(0, str(HELPERS))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import dry_runs  # found through the line above
+
+from test_workflow_caches import (  # found through the line above
+    WORKFLOWS,
+    code_lines,
+    jobs,
+    triggers,
+)
 
 PROOF = {
     "recipe_build": {
@@ -43,6 +53,18 @@ def environment():
         env[f"{key.upper()}_NEEDED"] = "false"
         env[f"{key.upper()}_RESULT"] = "skipped"
     return env
+
+
+def job_block(text, name):
+    """A job's lines, comments and blank lines removed, as `jobs()` yields them."""
+    return next(block for found, block, _ in jobs(text) if found == name)
+
+
+def concurrency_group(text):
+    """The value of a workflow's `concurrency.group`."""
+    lines = code_lines(text.splitlines())
+    start = lines.index("concurrency:")
+    return next(line for line in lines[start:] if line.strip().startswith("group:"))
 
 
 class WhichDryRuns(unittest.TestCase):
@@ -207,6 +229,73 @@ class Verdict(unittest.TestCase):
         self.assertEqual(done.returncode, 0)
         self.assertEqual(done.stdout.splitlines(),
                          [f"{dry_runs.LABELS[key]}: not needed" for key in dry_runs.DRY_RUNS])
+
+
+class TheCheck(unittest.TestCase):
+    DRY_RUNS = (WORKFLOWS / "dry-runs.yml").read_text()
+
+    def test_the_check_runs_on_every_pull_request(self):
+        self.assertEqual(triggers(self.DRY_RUNS), ["pull_request", "workflow_dispatch"])
+        before_jobs = "\n".join(code_lines(self.DRY_RUNS.split("jobs:", 1)[0].splitlines()))
+        self.assertNotIn("paths:", before_jobs)
+
+    def test_the_workflows_are_called_instead_of_path_filtered(self):
+        expected = {
+            "recipe-build.yml": ["push", "workflow_call"],
+            "recipe-bump.yml": ["schedule", "workflow_dispatch", "workflow_call"],
+            "pin-bump.yml": ["schedule", "workflow_dispatch", "repository_dispatch", "push",
+                             "workflow_call"],
+            "record-pin-bump.yml": ["repository_dispatch", "schedule", "workflow_dispatch",
+                                    "workflow_call"],
+        }
+        for name, wanted in expected.items():
+            with self.subTest(name):
+                self.assertEqual(triggers((WORKFLOWS / name).read_text()), wanted)
+        self.assertIn('    branches: ["recipe-build/**"]',
+                      (WORKFLOWS / "recipe-build.yml").read_text())
+        pin = (WORKFLOWS / "pin-bump.yml").read_text()
+        self.assertIn("    branches: [main]", pin)
+        self.assertIn("    paths: [pins.toml]", pin)
+
+    def test_no_job_of_the_check_can_write(self):
+        self.assertEqual([name for name, _, privileged in jobs(self.DRY_RUNS) if privileged], [])
+        code = "\n".join(code_lines(self.DRY_RUNS.splitlines()))
+        for needle in ["secrets:", "AUTOMATION_APP", "git push", "gh pr merge", "contents: write"]:
+            self.assertNotIn(needle, code)
+
+    def test_a_dry_run_never_shares_a_concurrency_group(self):
+        for name in ["recipe-build.yml", "recipe-bump.yml", "pin-bump.yml", "record-pin-bump.yml"]:
+            with self.subTest(name):
+                group = concurrency_group((WORKFLOWS / name).read_text())
+                self.assertIn("${{ inputs.dry_run && 'dry-run-' || '' }}", group)
+
+    def test_each_dry_run_is_called_only_when_needed(self):
+        calls = [
+            ("recipe-build", "./.github/workflows/recipe-build.yml", "recipe_build"),
+            ("note-tool", "./.github/workflows/recipe-build.yml", "note_tool"),
+            ("recipe-bump", "./.github/workflows/recipe-bump.yml", "recipe_bump"),
+            ("pin-bump", "./.github/workflows/pin-bump.yml", "pin_bump"),
+            ("record-pin-bump", "./.github/workflows/record-pin-bump.yml", "record_pin_bump"),
+        ]
+        for job_id, workflow, key in calls:
+            with self.subTest(job_id):
+                block = job_block(self.DRY_RUNS, job_id)
+                self.assertIn(f"    uses: {workflow}", block)
+                self.assertIn(f"    if: needs.plan.outputs.{key} == 'true'", block)
+                self.assertIn("    needs: plan", block)
+                self.assertIn("    permissions:", block)
+                self.assertIn("      contents: read", block)
+        self.assertIn("      note_tool_only: false", job_block(self.DRY_RUNS, "recipe-build"))
+        self.assertIn("      note_tool_only: true", job_block(self.DRY_RUNS, "note-tool"))
+
+    def test_the_verdict_needs_every_dry_run_and_always_runs(self):
+        block = job_block(self.DRY_RUNS, "verdict")
+        self.assertIn("    name: the dry runs this change needs", block)
+        self.assertIn("    if: ${{ always() }}", block)
+        needs = next(line for line in block if line.strip().startswith("needs:"))
+        for job_id in ["plan", "recipe-build", "note-tool", "recipe-bump", "pin-bump",
+                       "record-pin-bump"]:
+            self.assertIn(job_id, needs)
 
 
 if __name__ == "__main__":

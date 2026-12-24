@@ -35,9 +35,9 @@
 # When the record is already pinned at main's head, it closes any open `pin/record` pull request
 # left over after a combined nife and record bump landed.
 #
-# On a pull request that touches this file or helpers/pins.py, the job runs as a dry run: it reads
-# the record's main, rewrites the pin in its own checkout, checks that only the `[record]` commit
-# line changed, prints the diff, and pushes nothing.
+# **The dry run.** `dry-runs.yml` calls this workflow as a reusable dry run, for a pull request that
+# changes a path `helpers/dry_runs.py` names: it reads the record's main, rewrites the pin in its own
+# checkout, checks that only the `[record]` commit line changed, prints the diff, and pushes nothing.
 #
 # Names provisional: the file, the workflow, the job, the branch `pin/record` and the dispatch type
 # `record-merged`.
@@ -54,13 +54,32 @@ on:
         description: "record commit to propose instead of main's head (full 40-character id)"
         required: false
         default: ""
-  pull_request:
-    paths:
-      - .github/workflows/record-pin-bump.yml
-      - helpers/pins.py
+  workflow_call:
+    inputs:
+      dry_run:
+        description: "run as a dry run even when the caller's event is not pull_request"
+        required: false
+        type: boolean
+        default: false
+      commit:
+        description: "record commit to propose instead of main's head (full 40-character id)"
+        required: false
+        type: string
+        default: ""
+    # No caller passes these: a real run starts from its own event and reads the repository's
+    # secrets, and the dry runs mint no token.
+    secrets:
+      AUTOMATION_APP_ID:
+        required: false
+      AUTOMATION_APP_KEY:
+        required: false
+    outputs:
+      planned:
+        description: "whether the plan job planned work"
+        value: ${{ jobs.propose.outputs.planned }}
 
 concurrency:
-  group: record-pin-bump-${{ github.ref }}
+  group: record-pin-bump-${{ inputs.dry_run && 'dry-run-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -71,8 +90,10 @@ jobs:
     name: propose a record pin bump
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    outputs:
+      planned: ${{ steps.plan.outputs.skip }}
     env:
-      DRY_RUN: ${{ github.event_name == 'pull_request' }}
+      DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
     steps:
       - name: Refuse to propose without the automation App
         if: env.DRY_RUN != 'true'

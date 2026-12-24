@@ -1,0 +1,158 @@
+# dry runs: the one check that runs the dry runs a change needs, and fails when one that was needed
+# did not report success.
+#
+# `recipe-build.yml`, `recipe-bump.yml`, `pin-bump.yml` and `record-pin-bump.yml` used to start on a
+# pull request through a `paths:` filter. GitHub leaves a required check that a path filter skipped
+# pending and never reports it, so none of them could be required: a red dry run stopped no merge,
+# and a pull request that changed only `pins.toml` started no build at all. This workflow runs on
+# every pull request, `plan` decides inside it, and the five call jobs below call only the workflows
+# this change needs. `helpers/dry_runs.py` is the one home of the trigger paths. A change to this
+# check itself runs no dry run, because `helpers/tests` covers it.
+#
+# **A `pins.toml` change builds the note tool alone.** The note tool is built from nife at the pin,
+# so a broken note tool holds back a pin bump and a record pin bump until it is fixed, which is
+# intended: before this change the breakage went unseen. A watched recipe's newest release is not
+# rebuilt for a pin change, so a release that is broken for its own reasons does not hold back a
+# nife pin.
+#
+# **The verdict fails when a needed dry run did not report.** A dry run that was needed must be
+# `success` and must have reported what it ran: its recipes and plan outputs, or the note tool's
+# SHA-256. One that was not needed must be `skipped`; a `success` there means the plan and the call
+# disagree, and is a failure.
+#
+# **Nothing here can write.** Every called workflow keeps `contents: read`, receives no secret and
+# pushes nothing; this workflow's jobs hold `contents: read` too. `workflow_dispatch` runs every dry
+# run by hand, which is how one is checked without a pull request.
+#
+# Names provisional: this file, the workflow and its jobs. The one exception is the job name
+# `the dry runs this change needs`: it is the required check's name, and does not change once the
+# maintainer adds it to main's required checks.
+name: dry runs
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dry-runs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: plan the dry runs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      recipe_build: ${{ steps.plan.outputs.recipe_build }}
+      note_tool: ${{ steps.plan.outputs.note_tool }}
+      recipe_bump: ${{ steps.plan.outputs.recipe_bump }}
+      pin_bump: ${{ steps.plan.outputs.pin_bump }}
+      record_pin_bump: ${{ steps.plan.outputs.record_pin_bump }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Work out which dry runs this pull request needs
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eo pipefail
+          if [ -z "$BASE" ]; then
+            echo "Started by hand: running every dry run."
+            helpers/dry_runs.py plan --all | tee -a "$GITHUB_OUTPUT"
+          else
+            helpers/dry_runs.py plan "$BASE" HEAD | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  recipe-build:
+    name: recipe build dry run
+    needs: plan
+    if: needs.plan.outputs.recipe_build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/recipe-build.yml
+    with:
+      note_tool_only: false
+      dry_run: true
+
+  note-tool:
+    name: note tool dry run
+    needs: plan
+    if: needs.plan.outputs.note_tool == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/recipe-build.yml
+    with:
+      note_tool_only: true
+      dry_run: true
+
+  recipe-bump:
+    name: recipe bump dry run
+    needs: plan
+    if: needs.plan.outputs.recipe_bump == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/recipe-bump.yml
+    with:
+      dry_run: true
+
+  pin-bump:
+    name: pin bump dry run
+    needs: plan
+    if: needs.plan.outputs.pin_bump == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pin-bump.yml
+    with:
+      dry_run: true
+
+  record-pin-bump:
+    name: record pin bump dry run
+    needs: plan
+    if: needs.plan.outputs.record_pin_bump == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/record-pin-bump.yml
+    with:
+      dry_run: true
+
+  verdict:
+    name: the dry runs this change needs
+    needs: [plan, recipe-build, note-tool, recipe-bump, pin-bump, record-pin-bump]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Every needed dry run must have reported success
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          RECIPE_BUILD_NEEDED: ${{ needs.plan.outputs.recipe_build }}
+          RECIPE_BUILD_RESULT: ${{ needs.recipe-build.result }}
+          RECIPE_BUILD_RECIPES: ${{ needs.recipe-build.outputs.recipes }}
+          RECIPE_BUILD_NOTE_TOOL: ${{ needs.recipe-build.outputs.note_tool }}
+          RECIPE_BUILD_BUILD_PLANNED: ${{ needs.recipe-build.outputs.build_planned }}
+          RECIPE_BUILD_PROPOSE_PLANNED: ${{ needs.recipe-build.outputs.propose_planned }}
+          NOTE_TOOL_NEEDED: ${{ needs.plan.outputs.note_tool }}
+          NOTE_TOOL_RESULT: ${{ needs.note-tool.result }}
+          NOTE_TOOL_SHA256: ${{ needs.note-tool.outputs.note_tool }}
+          RECIPE_BUMP_NEEDED: ${{ needs.plan.outputs.recipe_bump }}
+          RECIPE_BUMP_RESULT: ${{ needs.recipe-bump.result }}
+          RECIPE_BUMP_RECIPES: ${{ needs.recipe-bump.outputs.recipes }}
+          RECIPE_BUMP_PLANNED: ${{ needs.recipe-bump.outputs.planned }}
+          PIN_BUMP_NEEDED: ${{ needs.plan.outputs.pin_bump }}
+          PIN_BUMP_RESULT: ${{ needs.pin-bump.result }}
+          PIN_BUMP_PLANNED: ${{ needs.pin-bump.outputs.planned }}
+          RECORD_PIN_BUMP_NEEDED: ${{ needs.plan.outputs.record_pin_bump }}
+          RECORD_PIN_BUMP_RESULT: ${{ needs.record-pin-bump.result }}
+          RECORD_PIN_BUMP_PLANNED: ${{ needs.record-pin-bump.outputs.planned }}
+        run: python3 helpers/dry_runs.py verdict

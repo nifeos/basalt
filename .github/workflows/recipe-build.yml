@@ -9,8 +9,8 @@
 # branch, and no workflow restores a cache at all (helpers/tests/test_workflow_caches.py). The
 # scheduled run on main does only plain HTTP to crates.io's index and pushes, with the automation
 # App's token, an empty commit on main's own commit to `recipe-build/<name>`, its subject naming the
-# recipe and the release. That push starts this workflow, which is triggered by nothing else but a
-# pull request's dry run.
+# recipe and the release. That push starts this workflow; `dry-runs.yml` also calls it as a reusable
+# dry run, including a call that builds the note tool alone for a change to `pins.toml`.
 #
 # **`request` believes nothing until it is checked.** The push must be the App's, to
 # `recipe-build/<name>` for a watched recipe, an empty commit whose parent is on main. Every later
@@ -50,10 +50,11 @@
 # pull request, as a red pin bump is. A run that would push the tree already on `recipe/<name>`
 # pushes nothing, and runs never cancel each other, so none stops between its push and its arm.
 #
-# On a pull request that touches this file, recipe-bump.yml, helpers/recipe_bump.py, the tests or
-# the note tool, every job runs as a dry run on each watched recipe's real newest release: the
-# build, the note comparison and the decision; nothing is pushed and no token is minted. The
-# identity checks need a real run, as pin-bump.yml's do.
+# **The dry run.** `dry-runs.yml` calls this workflow as a reusable dry run, for a pull request that
+# changes a path `helpers/dry_runs.py` names: every job runs as a dry run on each watched recipe's
+# real newest release: the build, the note comparison and the decision; nothing is pushed and no
+# token is minted. A change to `pins.toml` alone calls it with `note_tool_only`, so it builds the
+# note tool and no recipe. The identity checks need a real run, as pin-bump.yml's do.
 #
 # Names provisional: the file, the workflow, its jobs and the branches `recipe-build/<name>`.
 name: recipe build
@@ -61,18 +62,44 @@ name: recipe build
 on:
   push:
     branches: ["recipe-build/**"]
-  pull_request:
-    paths:
-      - .github/workflows/recipe-bump.yml
-      - .github/workflows/recipe-build.yml
-      - helpers/recipe_bump.py
-      - helpers/tests/**
-      - tools/manifest_note_compare/**
+  workflow_call:
+    inputs:
+      dry_run:
+        description: "run as a dry run even when the caller's event is not pull_request"
+        required: false
+        type: boolean
+        default: false
+      note_tool_only:
+        description: "build only the note tool, for a change to pins.toml alone"
+        required: false
+        type: boolean
+        default: false
+    # No caller passes these: a real run starts from its own event and reads the repository's
+    # secrets, and the dry runs mint no token.
+    secrets:
+      AUTOMATION_APP_ID:
+        required: false
+      AUTOMATION_APP_KEY:
+        required: false
+    outputs:
+      recipes:
+        description: "the recipes the request job planned to build"
+        value: ${{ jobs.request.outputs.recipes }}
+      note_tool:
+        description: "the SHA-256 of the note tool the note-tool job built"
+        value: ${{ jobs.note-tool.outputs.sha256 }}
+      build_planned:
+        description: "whether the build job planned work"
+        value: ${{ jobs.build.outputs.planned }}
+      propose_planned:
+        description: "whether the propose job planned work"
+        value: ${{ jobs.propose.outputs.planned }}
 
 # Never cancelled: a run stopped between its push and its arm would leave a pull request that no
-# step has decided. A second run waits for the first.
+# step has decided. A second run waits for the first. A dry run gets its own group, so it never
+# waits for or holds back a real run.
 concurrency:
-  group: recipe-build-${{ github.ref }}
+  group: recipe-build-${{ inputs.dry_run && 'dry-run-' || '' }}${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -88,6 +115,7 @@ jobs:
       recipes: ${{ steps.request.outputs.recipes }}
       version: ${{ steps.request.outputs.version }}
       base: ${{ steps.request.outputs.base }}
+      note_tool_only: ${{ steps.request.outputs.note_tool_only }}
       nife_slug: ${{ steps.pin.outputs.nife_slug }}
       nife_commit: ${{ steps.pin.outputs.nife_commit }}
     steps:
@@ -99,12 +127,25 @@ jobs:
         id: request
         env:
           ACTOR: ${{ github.actor }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
+          NOTE_TOOL_ONLY: ${{ inputs.note_tool_only }}
         run: |
           set -e
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            { echo "mode=dry"; echo "recipes=$(helpers/recipe_bump.py watched)"; echo "version="
-              echo "base=$GITHUB_SHA"; } | tee -a "$GITHUB_OUTPUT"
+          if [ "$DRY_RUN" = true ]; then
+            note_tool_only=false
+            recipes="$(helpers/recipe_bump.py watched)"
+            if [ "$NOTE_TOOL_ONLY" = true ]; then
+              note_tool_only=true
+              recipes="[]"
+              echo "This pull request changes pins.toml: building only the note tool."
+            fi
+            { echo "mode=dry"; echo "recipes=$recipes"; echo "version="
+              echo "base=$GITHUB_SHA"; echo "note_tool_only=$note_tool_only"; } | tee -a "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ "$NOTE_TOOL_ONLY" = true ]; then
+            echo "::error::note_tool_only is for a dry run only"
+            exit 1
           fi
           refuse() { echo "::error::$*"; exit 1; }
           recipe="${GITHUB_REF#refs/heads/recipe-build/}"
@@ -119,7 +160,7 @@ jobs:
           base="$(git rev-parse HEAD^)"
           git merge-base --is-ancestor "$base" origin/main || refuse "$base is not on main"
           { echo "mode=real"; echo "recipes=[\"$recipe\"]"; echo "version=$version"
-            echo "base=$base"; } | tee -a "$GITHUB_OUTPUT"
+            echo "base=$base"; echo "note_tool_only=false"; } | tee -a "$GITHUB_OUTPUT"
       - name: Read the nife pin
         id: pin
         run: |
@@ -131,7 +172,7 @@ jobs:
   note-tool:
     name: build the note tool
     needs: request
-    if: needs.request.outputs.recipes != '[]'
+    if: needs.request.outputs.recipes != '[]' || needs.request.outputs.note_tool_only == 'true'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     outputs:
@@ -174,6 +215,8 @@ jobs:
     if: needs.request.outputs.recipes != '[]'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 90
+    outputs:
+      planned: ${{ steps.plan.outputs.skip }}
     strategy:
       fail-fast: false
       matrix:
@@ -256,9 +299,8 @@ jobs:
       && needs.request.outputs.recipes != '[]'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
-    # The App's token pushes and arms; github.token only labels.
-    permissions:
-      pull-requests: write
+    outputs:
+      planned: ${{ steps.plan.outputs.skip }}
     strategy:
       fail-fast: false
       matrix:
@@ -462,11 +504,14 @@ jobs:
 
       # pin-bump.yml's identity checks, the release once more, then the decision. A hold or a wait
       # is not a failed run.
+      # The App's token pushes, arms and labels, and the workflow's own token stays at
+      # `contents: read`, because `dry-runs.yml` calls this workflow from a read-only caller. A label
+      # set by the App starts a run of the hold check, which one set by github.token did not. No dry
+      # run reaches this step.
       - name: Arm auto-merge, or say why not
         if: steps.plan.outputs.skip == 'false' && env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          LABEL_TOKEN: ${{ github.token }}
           PR: ${{ steps.push.outputs.pr }}
           PUSHED: ${{ steps.push.outputs.head }}
           OUTCOME: ${{ steps.decide.outputs.outcome }}
@@ -489,7 +534,7 @@ jobs:
           [ "$ref" = "recipe/$RECIPE" ] && [ "$repo" = "$GITHUB_REPOSITORY" ] \
             || refusals+=("its head is $repo:$ref, not $GITHUB_REPOSITORY:recipe/$RECIPE")
           [ "$head" = "$PUSHED" ] || refusals+=("its head is $head, not $PUSHED, which this run pushed or found")
-          label() { GH_TOKEN="$LABEL_TOKEN" gh pr edit "$PR" "$@" \
+          label() { gh pr edit "$PR" "$@" \
             || echo "::warning::could not change the label on #$PR"; }
 
           if [ "$OUTCOME" = arm ] && [ ${#refusals[@]} -eq 0 ]; then
