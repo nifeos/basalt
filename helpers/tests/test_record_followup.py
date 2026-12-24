@@ -53,10 +53,24 @@ else:
 """
 
 
+def followup_job():
+    """The lines of the job `record-followup`."""
+    text = (WORKFLOWS / "pin-bump.yml").read_text()
+    return next(block for name, block, _ in jobs(text) if name == "record-followup")
+
+
+def mint_step():
+    """The lines of that job's step that mints the App's token."""
+    block = followup_job()
+    starts = [i for i, line in enumerate(block) if line.startswith("      - ")] + [len(block)]
+    steps = [block[start:end] for start, end in zip(starts, starts[1:])]
+    uses = "uses: actions/create-github-app-token@"
+    return next(step for step in steps if any(uses in line for line in step))
+
+
 def step_script():
     """The `run:` text of the step, without the workflow's indent."""
-    text = (WORKFLOWS / "pin-bump.yml").read_text()
-    block = next(block for name, block, _ in jobs(text) if name == "record-followup")
+    block = followup_job()
     start = block.index("      - name: Open or update the record issue")
     run = block.index("        run: |", start)
     script = []
@@ -100,7 +114,11 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
                 GITHUB_STEP_SUMMARY=str(temp / "summary"),
             )
             done = subprocess.run(
-                ["bash", "-e", str(temp / "step.sh")], env=env, capture_output=True, text=True, check=False
+                ["bash", "-e", str(temp / "step.sh")],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             calls = [json.loads(line) for line in (temp / "calls").read_text().splitlines()]
             return done, calls, (temp / "summary").read_text()
@@ -172,6 +190,12 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
     def test_an_issue_by_a_person_named_as_the_app_is_not_taken(self):
         done, calls, _ = self.follow_up([issue(12, dict(APP, is_bot=False))])
         self.assert_a_new_issue_is_labelled(done, calls)
+
+    def test_the_token_covers_the_record(self):
+        """A stand-in `gh` cannot see a token's scope, so this reads the mint step's text."""
+        step = mint_step()
+        self.assertIn("          owner: nifeos", step)
+        self.assertIn("          repositories: record", step)
 
 
 if __name__ == "__main__":
