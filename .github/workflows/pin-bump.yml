@@ -82,8 +82,15 @@
 # against the checkout's pin and prints the title and body it would write, and files nothing. The
 # follow-up job's name is provisional.
 #
+# The issue carries the label `main-red`. An orchestrator pass lifts a repository's rest for an open
+# issue that has this label and a trusted author (nifeos/agent_workflow@f2936df0c), so the red main
+# gets a lane at the next pass and not at the repository's ordinary turn. For the same reason the
+# job updates an issue with this title only when the automation App opened it. The issue is filed
+# before the label is set, and a label that cannot be set fails the job after the issue is filed.
+#
 # Names provisional: the file, the workflow, the job, the `record-followup` job (named
-# `file the record follow-up`) and the branch `pin/nife`.
+# `file the record follow-up`), the branch `pin/nife` and the label `main-red` (minted in
+# nifeos/agent_workflow#547).
 #
 # Names provisional: the file, the workflow, the job and the branch `pin/nife`.
 name: pin bump
@@ -689,7 +696,7 @@ jobs:
             exit 1
           fi
           title="$(cat "$RUNNER_TEMP/issue-title.txt")"
-          if ! gh issue list --repo nifeos/record --state open --limit 1000 --json number,title \
+          if ! gh issue list --repo nifeos/record --state open --limit 1000 --json number,title,author \
               > "$RUNNER_TEMP/record-issues.json"; then
             echo "::error::record follow-up: could not list open issues in nifeos/record; the automation App needs issues: write on nifeos/record."
             exit 1
@@ -698,8 +705,13 @@ jobs:
           import json
           import sys
 
+          def ours(issue):
+              author = issue["author"]
+              login = author["login"].removeprefix("app/").removesuffix("[bot]")
+              return issue["title"] == sys.argv[2] and author["is_bot"] and login == "nife-smelter"
+
           issues = json.load(open(sys.argv[1]))
-          print(next((str(issue["number"]) for issue in issues if issue["title"] == sys.argv[2]), ""))
+          print(next((str(issue["number"]) for issue in issues if ours(issue)), ""))
           PY
           )"
           if [ -n "$number" ]; then
@@ -716,4 +728,14 @@ jobs:
               exit 1
             fi
             echo "Opened $url in nifeos/record." >> "$GITHUB_STEP_SUMMARY"
+            number="${url##*/}"
+          fi
+          if ! gh api --silent repos/nifeos/record/labels/main-red; then
+            # A refusal here does not end the step: setting the label below decides.
+            gh label create main-red --repo nifeos/record --color B60205 \
+              --description "Main is red here: the next pass seats this repository's owner first" || true
+          fi
+          if ! gh issue edit "$number" --repo nifeos/record --add-label main-red; then
+            echo "::error::record follow-up: filed issue #$number in nifeos/record, but could not set the label main-red on it; the automation App needs issues: write on nifeos/record."
+            exit 1
           fi
