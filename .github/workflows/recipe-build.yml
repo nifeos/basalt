@@ -30,16 +30,18 @@
 #   - the diff: only `recipes/<name>.toml` changed, and in it only the upstream's `version` and
 #     `sha256`, each patched crate's `version` and `sha256`, and the `[package_digest]` lines.
 #
-# **Three jobs per recipe, because building runs the release's code.** `build` holds no
-# credential (contents: read, no token, no persisted git credential) and uploads the rewritten
-# recipe and the packages. `note tool` builds the note tool from main and the nife pin, never beside
-# upstream code, and outputs its SHA-256. `propose` is a fresh job that runs main's own helpers and
-# believes none of `build`'s work: it plans and rewrites the recipe itself, reruns the patch and
-# license checks, takes from the build only the `[package_digest]` lines and only once each
-# uploaded package hashes to them (`adopt`), runs the note tool only if it hashes to what `note
-# tool` reported, compares notes against the package main's recipe names (`served`), reruns
-# `confined`, rechecks the release, and only then mints the App's token, pushes and arms. The
-# release is checked once more just before arming, so one yanked after planning never arms.
+# **Three jobs per recipe, because building runs the release's code.** `build` holds no credential
+# (contents: read, no token, no persisted git credential) and uploads the rewritten recipe and the
+# packages. `note tool` builds the note tool from main and the nife pin, never beside upstream code,
+# and outputs its SHA-256. `propose` is a fresh job that runs main's own helpers and believes none
+# of `build`'s work: it plans and rewrites the recipe itself, reruns the patch and license checks,
+# takes from the build only the `[package_digest]` lines and only once each uploaded package hashes
+# to them (`adopt`), runs the note tool only if it hashes to what `note tool` reported, compares
+# notes against the package main's recipe names (`served`), reruns `confined`, rechecks the release,
+# and only then mints the App's token, pushes and arms. The release is checked once more just before
+# arming, so one yanked after planning never arms. `propose` alone reads the App's secrets, from the
+# environment `recipe-build`, which GitHub opens to a job on `recipe-build/<name>` only; a dry run
+# names no environment.
 #
 # **The outcome.** `decide` reads the results. All hold and the release is past the hold: the run
 # arms auto-merge under pin-bump.yml's identity checks, and the merge publishes. A check fails: the
@@ -56,7 +58,8 @@
 # token is minted. A change to `pins.toml` alone calls it with `note_tool_only`, so it builds the
 # note tool and no recipe. The identity checks need a real run, as pin-bump.yml's do.
 #
-# Names provisional: the file, the workflow, its jobs and the branches `recipe-build/<name>`.
+# Names provisional: the file, the workflow, its jobs, the branches `recipe-build/<name>` and the
+# environment `recipe-build`.
 name: recipe build
 
 on:
@@ -74,8 +77,8 @@ on:
         required: false
         type: boolean
         default: false
-    # No caller passes these: a real run starts from its own event and reads the repository's
-    # secrets, and the dry runs mint no token.
+    # No caller passes these: a real run starts from its own event and reads the secrets of the
+    # environment its job names, and the dry runs mint no token.
     secrets:
       AUTOMATION_APP_ID:
         required: false
@@ -303,6 +306,7 @@ jobs:
     if: >-
       !cancelled() && needs.request.result == 'success' && needs.note-tool.result == 'success'
       && needs.request.outputs.recipes != '[]'
+    environment: ${{ needs.request.outputs.mode == 'real' && 'recipe-build' || '' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     outputs:

@@ -31,7 +31,9 @@
 # installation token, so the pull request starts its own required checks and the merge it arms
 # starts `packages`. GitHub starts no workflow for a push or a pull request made with
 # `github.token`, so a bump made with it would wait forever on checks that never start. A run
-# without the App's secrets therefore fails before it pushes, and names what is missing.
+# without the App's secrets therefore fails before it pushes, and names what is missing. The secrets
+# are in the environment `automation`, which GitHub opens to a job on `main` only; a dry run names
+# no environment.
 #
 # **The record is told to regenerate its pages.** Once the bump has opened or updated its pull
 # request, a separate `notify-record` job sends a `repository_dispatch` of type `nife-pin-proposed`
@@ -88,8 +90,8 @@
 # before the label is set, and a label that cannot be set fails the job after the issue is filed.
 #
 # Names provisional: the file, the workflow, the job, the `record-followup` job (named
-# `file the record follow-up`), the branch `pin/nife` and the label `main-red` (minted in
-# nifeos/agent_workflow#547).
+# `file the record follow-up`), the branch `pin/nife`, the environment `automation` and the label
+# `main-red` (minted in nifeos/agent_workflow#547).
 name: pin bump
 
 on:
@@ -120,8 +122,8 @@ on:
         required: false
         type: string
         default: ""
-    # No caller passes these: a real run starts from its own event and reads the repository's
-    # secrets, and the dry runs mint no token.
+    # No caller passes these: a real run starts from its own event and reads the secrets of the
+    # environment its job names, and the dry runs mint no token.
     secrets:
       AUTOMATION_APP_ID:
         required: false
@@ -144,6 +146,7 @@ jobs:
   propose:
     name: propose a nife pin bump
     if: github.event_name != 'push'
+    environment: ${{ (github.event_name != 'pull_request' && !inputs.dry_run) && 'automation' || '' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     outputs:
@@ -451,6 +454,7 @@ jobs:
     name: ask the record to regenerate its mutation pages
     needs: propose
     if: needs.propose.outputs.head != ''
+    environment: ${{ (github.event_name != 'pull_request' && !inputs.dry_run) && 'automation' || '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -482,6 +486,7 @@ jobs:
   # `main` only, like `propose`.
   record-followup:
     name: file the record follow-up
+    environment: ${{ (github.event_name != 'pull_request' && !inputs.dry_run) && 'automation' || '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:

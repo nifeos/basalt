@@ -308,8 +308,9 @@ commit=e2ee497174609a23288898a355c933d639dda53c
   status separately at roughly three times the provisioning cost per run.
 - **The system test runs a second time for every pin.** nife's merge queue already ran it on the
   same commit. That is the price of the gate existing here before a split needs it here.
-- **The bumps depend on the automation App.** Each mints an installation token from the secrets
-  `AUTOMATION_APP_ID` and `AUTOMATION_APP_KEY`, and without them fails before it pushes.
+- **The bumps depend on the automation App.** Each mints an installation token from
+  `AUTOMATION_APP_ID` and `AUTOMATION_APP_KEY`, which the environments `automation` (jobs on `main`)
+  and `recipe-build` (jobs on `recipe-build/<name>`) hold, and without them fails before it pushes.
 - **`main` has required checks and no merge queue.** The checks CONTRIBUTING.md lists must
   pass on a pull request. The nife bump arms auto-merge on itself; the record bump waits for a
   person or an agent.

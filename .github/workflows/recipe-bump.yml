@@ -1,13 +1,14 @@
 # recipe bump: each day, choose for each watched recipe the upstream release to propose, and ask
 # recipe-build.yml to build and propose it (record §328, ruled option A on 2026-11-25 UTC).
 #
-# **This run never runs a release's code.** It reads crates.io's index over plain HTTP and
-# nothing else of the release. A run on main saves cache entries every branch can restore, so the
-# release builds in recipe-build.yml, in a run on `recipe-build/<name>`; that header says why and
-# how the build is checked. To ask for it, this run pushes, with the automation App's token, an
-# empty commit on main's own commit to `recipe-build/<name>` whose subject is
-# `recipe build: <name> <version>`. A push with `github.token` starts no workflow, so without the
-# App's secrets the run fails here.
+# **This run never runs a release's code.** It reads crates.io's index over plain HTTP and nothing
+# else of the release. A run on main saves cache entries every branch can restore, so the release
+# builds in recipe-build.yml, in a run on `recipe-build/<name>`; that header says why and how the
+# build is checked. To ask for it, this run pushes, with the automation App's token, an empty commit
+# on main's own commit to `recipe-build/<name>` whose subject is `recipe build: <name> <version>`. A
+# push with `github.token` starts no workflow, so without the App's secrets the run fails here. The
+# secrets are in the environment `automation`, which GitHub opens to a job on `main` only; a dry run
+# names no environment.
 #
 # **One pull request per recipe**, on the branch `recipe/<name>`. helpers/recipe_bump.py says which
 # recipes are watched and why the others are not (`watched`), and which release is proposed: the
@@ -24,7 +25,7 @@
 # own dry run builds.
 #
 # Names provisional: the file, the workflow, the jobs, the branches `recipe/<name>` and
-# `recipe-build/<name>`, and the label.
+# `recipe-build/<name>`, the environment `automation`, and the label.
 name: recipe bump
 
 on:
@@ -57,8 +58,8 @@ on:
         required: false
         type: string
         default: ""
-    # No caller passes these: a real run starts from its own event and reads the repository's
-    # secrets, and the dry runs mint no token.
+    # No caller passes these: a real run starts from its own event and reads the secrets of the
+    # environment its job names, and the dry runs mint no token.
     secrets:
       AUTOMATION_APP_ID:
         required: false
@@ -123,6 +124,7 @@ jobs:
     name: plan ${{ matrix.recipe }}
     needs: watched
     if: needs.watched.outputs.recipes != '[]'
+    environment: ${{ (github.event_name != 'pull_request' && !inputs.dry_run) && 'automation' || '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:

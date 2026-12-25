@@ -23,8 +23,10 @@
 # installation token, so the pull request starts its own required checks. GitHub starts no workflow
 # for a push or a pull request made with `github.token`, so a bump made with it would wait forever
 # on checks that never start. A run without the App's secrets therefore fails before it pushes, and
-# names what is missing. The token holds two permissions, contents write and pull requests write:
-# the job pushes one branch, and lists, opens, edits and closes pull requests.
+# names what is missing. The secrets are in the environment `automation`, which GitHub opens to a
+# job on `main` only; a dry run names no environment. The token holds two permissions, contents
+# write and pull requests write: the job pushes one branch, and lists, opens, edits and closes pull
+# requests.
 #
 # **From main only.** A run that is not a dry run stops unless it is on `main`, so the helpers it
 # runs are the ones that were reviewed and merged.
@@ -43,8 +45,8 @@
 # changes a path `helpers/dry_runs.py` names: it reads the record's main, rewrites the pin in its own
 # checkout, checks that only the `[record]` commit line changed, prints the diff, and pushes nothing.
 #
-# Names provisional: the file, the workflow, the job, the branch `pin/record` and the dispatch type
-# `record-merged`.
+# Names provisional: the file, the workflow, the job, the branch `pin/record`, the environment
+# `automation` and the dispatch type `record-merged`.
 name: record pin bump
 
 on:
@@ -70,8 +72,8 @@ on:
         required: false
         type: string
         default: ""
-    # No caller passes these: a real run starts from its own event and reads the repository's
-    # secrets, and the dry runs mint no token.
+    # No caller passes these: a real run starts from its own event and reads the secrets of the
+    # environment its job names, and the dry runs mint no token.
     secrets:
       AUTOMATION_APP_ID:
         required: false
@@ -93,6 +95,7 @@ permissions:
 jobs:
   propose:
     name: propose a record pin bump
+    environment: ${{ (github.event_name != 'pull_request' && !inputs.dry_run) && 'automation' || '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
