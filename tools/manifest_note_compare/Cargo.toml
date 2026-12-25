@@ -3,8 +3,8 @@
 # nife's `crates/package_archive` at the pin, checked out at `nife/` beside this repository's root
 # as the workflows check it out, and the notes with `moho_abi::capability_manifest_note` from
 # `moho_abi` at the revision nife's `crates/program_asks/Cargo.toml` names (which `note_tool` copies
-# into this manifest); it takes static_elf from its own repository at the revision this manifest
-# names, which nothing keeps in step with nife's. It decodes nothing itself. Its own workspace, as
+# into this manifest); it takes static_elf from crates.io, at the newest release its version
+# requirement allows, since no Cargo.lock is kept. It decodes nothing itself. Its own workspace, as
 # nife's `jig` is, so it builds for the host without nife's.
 #
 # Name provisional: the directory, the crate and the program.
@@ -19,6 +19,6 @@ publish = false
 
 [dependencies]
 package_archive = { path = "../../nife/crates/package_archive" }
-static_elf = { version = "0.1.0", git = "https://github.com/partsfoundry/static_elf", rev = "3a5d560a529ed1e813c7b3c5c20a0a83ccde1695" }
+static_elf = "0.1.0"
 # The revision nife's program_asks names, so the two agree on the note's types.
 moho_abi = { version = "0.1.0-pre.2", git = "https://github.com/nifeos/moho_abi", rev = "9151e33b5d5a9dcc4f550cc215cfbbae8b710afc" }
