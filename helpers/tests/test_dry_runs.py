@@ -274,6 +274,40 @@ class TheCheck(unittest.TestCase):
         self.assertIn("    branches: [main]", pin)
         self.assertIn("    paths: [pins.toml]", pin)
 
+    def test_a_bump_runs_from_main_only(self):
+        step = "- name: Refuse a run that is neither on main nor a dry run"
+        guard = 'if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then'
+        bumps = [("pin-bump.yml", "propose"), ("record-pin-bump.yml", "propose"),
+                 ("recipe-bump.yml", "watched")]
+        for name, job_id in bumps:
+            with self.subTest(name):
+                block = [line.strip() for line in job_block((WORKFLOWS / name).read_text(), job_id)]
+                self.assertIn(step, block)
+                named = block.index(step)
+                self.assertIn(guard, block[named:])
+                guarded = block.index(guard, named)
+                self.assertEqual(block[guarded + 2:guarded + 4], ["exit 1", "fi"])
+                uses = [at for at, line in enumerate(block)
+                        if "create-github-app-token" in line or "helpers/" in line]
+                if uses:
+                    self.assertLess(named, uses[0])
+
+    def test_the_record_pin_bump_token_holds_two_permissions(self):
+        text = (WORKFLOWS / "record-pin-bump.yml").read_text()
+        block = [line.strip() for line in job_block(text, "propose")]
+        self.assertEqual([line for line in block if line.startswith("permission-")],
+                         ["permission-contents: write", "permission-pull-requests: write"])
+
+    def test_the_record_pin_bump_checks_a_typed_commit(self):
+        text = (WORKFLOWS / "record-pin-bump.yml").read_text()
+        block = [line.strip() for line in job_block(text, "propose")]
+        typed = block.index('target="$INPUT_COMMIT"')
+        self.assertEqual(block[typed + 1], 'case "$target" in')
+        self.assertTrue(block[typed + 2].startswith("*[!0-9a-f]*)"), block[typed + 2])
+        self.assertTrue(block[typed + 2].endswith("exit 1 ;;"), block[typed + 2])
+        self.assertTrue(block[typed + 4].startswith('[ "${#target}" -eq 40 ] || {'),
+                        block[typed + 4])
+
     def test_no_job_of_the_check_can_write(self):
         self.assertEqual([name for name, _, privileged in jobs(self.DRY_RUNS) if privileged], [])
         code = "\n".join(code_lines(self.DRY_RUNS.splitlines()))
