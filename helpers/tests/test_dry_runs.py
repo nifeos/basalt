@@ -332,6 +332,15 @@ class TheCheck(unittest.TestCase):
         self.assertIn("    needs: propose", block)
         self.assertIn("    if: needs.propose.outputs.head != ''", block)
 
+    def test_a_bump_finds_only_its_own_pull_request(self):
+        lookups = [("pin-bump.yml", 2), ("recipe-build.yml", 2), ("record-pin-bump.yml", 3)]
+        for name, count in lookups:
+            with self.subTest(name):
+                lines = (WORKFLOWS / name).read_text().splitlines()
+                self.assertEqual([line for line in lines if "gh pr list --head" in line], [])
+                asked = "pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:"
+                self.assertEqual(len([line for line in lines if asked in line]), count)
+
     def test_no_job_of_the_check_can_write(self):
         self.assertEqual([name for name, _, privileged in jobs(self.DRY_RUNS) if privileged], [])
         code = "\n".join(code_lines(self.DRY_RUNS.splitlines()))

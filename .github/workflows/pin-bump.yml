@@ -390,15 +390,17 @@ jobs:
           This branch is force-pushed on every scheduled run, so it always proposes main's newest head."
           printf '%s\n' "$body" > "$RUNNER_TEMP/body.md"
 
-          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
+          # Asked with the owner, so only this repository's own branch answers.
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[].number')"
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --title "$title" --body "$body"
             echo "Updated pull request #$existing in place."
           else
             gh pr create --head "$branch" --base main --title "$title" --body "$body"
           fi
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[].number')"
           {
-            echo "pr=$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
+            echo "pr=$pr"
             echo "head=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
