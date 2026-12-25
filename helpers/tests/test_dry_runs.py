@@ -296,6 +296,26 @@ class TheCheck(unittest.TestCase):
                 if uses:
                     self.assertLess(named, uses[0])
 
+    def test_a_job_that_reads_the_key_names_its_environment(self):
+        automation = ("    environment: ${{ (github.event_name != 'pull_request' && !inputs.dry_run)"
+                      " && 'automation' || '' }}")
+        recipe_build = ("    environment: ${{ needs.request.outputs.mode == 'real'"
+                        " && 'recipe-build' || '' }}")
+        found = {}
+        for path in WORKFLOWS.glob("*.yml"):
+            for job_id, block, _ in jobs(path.read_text()):
+                if any("secrets.AUTOMATION_APP" in line for line in block):
+                    found[(path.name, job_id)] = [line for line in block
+                                                  if line.startswith("    environment:")]
+        self.assertEqual(found, {
+            ("pin-bump.yml", "propose"): [automation],
+            ("pin-bump.yml", "notify-record"): [automation],
+            ("pin-bump.yml", "record-followup"): [automation],
+            ("record-pin-bump.yml", "propose"): [automation],
+            ("recipe-bump.yml", "plan"): [automation],
+            ("recipe-build.yml", "propose"): [recipe_build],
+        })
+
     def test_the_record_pin_bump_token_holds_two_permissions(self):
         text = (WORKFLOWS / "record-pin-bump.yml").read_text()
         block = [line.strip() for line in job_block(text, "propose")]
