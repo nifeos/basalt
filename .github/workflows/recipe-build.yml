@@ -468,7 +468,8 @@ jobs:
           # Auto-merge armed for the last release survives a push by the App, and arm.yml skips the
           # App's pushes here. So it goes off before the push: a run that stops between the push and
           # the next step then leaves the new head disarmed.
-          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
+          # Asked with the owner, so only this repository's own branch answers.
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[].number')"
           [ -z "$existing" ] || helpers/disarm.sh "$existing"
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           echo "::add-mask::$auth"
@@ -503,8 +504,9 @@ jobs:
           else
             gh pr create --head "$branch" --base main --title "$title" --body "$body"
           fi
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[].number')"
           {
-            echo "pr=$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
+            echo "pr=$pr"
             echo "head=$pushed"
           } >> "$GITHUB_OUTPUT"
 

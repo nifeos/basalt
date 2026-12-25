@@ -171,8 +171,9 @@ jobs:
           defer=false
           open_record=""
           if [ "$DRY_RUN" != "true" ]; then
-            open_nife="$(gh pr list --head pin/nife --state open --json number --jq '.[].number' | head -n1)"
-            open_record="$(gh pr list --head pin/record --state open --json number --jq '.[].number' | head -n1)"
+            # Asked with the owner, so only this repository's own branch answers.
+            open_nife="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:pin/nife" --jq '.[0].number // empty')"
+            open_record="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:pin/record" --jq '.[0].number // empty')"
             nife_main="$(git ls-remote "$nife_repository" refs/heads/main | cut -f1)"
             [ -n "$nife_main" ] || { echo "could not read main's head from $nife_repository" >&2; exit 1; }
             printf '%s' "$nife_main" | grep -Eqx '[0-9a-f]{40}' || {
@@ -269,7 +270,7 @@ jobs:
           This branch is force-pushed on every run, so it always proposes the record's newest main.
           This workflow does not arm auto-merge. A person or an agent merges it or arms it; once armed, it
           merges when every required check passes, nife's main reading this pin among them."
-          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[].number')"
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --title "$title" --body "$body"
             echo "Updated pull request #$existing in place."

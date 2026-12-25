@@ -277,15 +277,19 @@ class TheCheck(unittest.TestCase):
     def test_a_bump_runs_from_main_only(self):
         step = "- name: Refuse a run that is neither on main nor a dry run"
         guard = 'if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then'
-        bumps = [("pin-bump.yml", "propose"), ("record-pin-bump.yml", "propose"),
-                 ("recipe-bump.yml", "watched")]
+        bumps = [("pin-bump.yml", "propose"), ("pin-bump.yml", "record-followup"),
+                 ("record-pin-bump.yml", "propose"), ("recipe-bump.yml", "watched")]
         for name, job_id in bumps:
-            with self.subTest(name):
+            with self.subTest(name=name, job=job_id):
                 block = [line.strip() for line in job_block((WORKFLOWS / name).read_text(), job_id)]
                 self.assertIn(step, block)
                 named = block.index(step)
                 self.assertIn(guard, block[named:])
                 guarded = block.index(guard, named)
+                after = next(at for at in range(named + 1, len(block))
+                             if block[at].startswith("- "))
+                keys = {line.split(":")[0] for line in block[named + 1:after]}
+                self.assertFalse(keys & {"if", "continue-on-error"})
                 self.assertEqual(block[guarded + 2:guarded + 4], ["exit 1", "fi"])
                 uses = [at for at, line in enumerate(block)
                         if "create-github-app-token" in line or "helpers/" in line]
@@ -298,15 +302,44 @@ class TheCheck(unittest.TestCase):
         self.assertEqual([line for line in block if line.startswith("permission-")],
                          ["permission-contents: write", "permission-pull-requests: write"])
 
-    def test_the_record_pin_bump_checks_a_typed_commit(self):
-        text = (WORKFLOWS / "record-pin-bump.yml").read_text()
+    def test_a_bump_checks_a_typed_commit(self):
+        for name in ["record-pin-bump.yml", "pin-bump.yml"]:
+            with self.subTest(name):
+                text = (WORKFLOWS / name).read_text()
+                block = [line.strip() for line in job_block(text, "propose")]
+                typed = block.index('target="$INPUT_COMMIT"')
+                self.assertEqual(block[typed + 1], 'case "$target" in')
+                self.assertTrue(block[typed + 2].startswith("*[!0-9a-f]*)"), block[typed + 2])
+                self.assertTrue(block[typed + 2].endswith("exit 1 ;;"), block[typed + 2])
+                self.assertTrue(block[typed + 4].startswith('[ "${#target}" -eq 40 ] || {'),
+                                block[typed + 4])
+                self.assertTrue(block[typed + 4].endswith("exit 1; }"), block[typed + 4])
+
+    def test_a_typed_nife_commit_is_on_main(self):
+        text = (WORKFLOWS / "pin-bump.yml").read_text()
         block = [line.strip() for line in job_block(text, "propose")]
         typed = block.index('target="$INPUT_COMMIT"')
-        self.assertEqual(block[typed + 1], 'case "$target" in')
-        self.assertTrue(block[typed + 2].startswith("*[!0-9a-f]*)"), block[typed + 2])
-        self.assertTrue(block[typed + 2].endswith("exit 1 ;;"), block[typed + 2])
-        self.assertTrue(block[typed + 4].startswith('[ "${#target}" -eq 40 ] || {'),
-                        block[typed + 4])
+        self.assertEqual(block[typed + 5:typed + 10], [
+            'on_main="$(gh api "repos/$nife_slug/compare/$target...main" --jq .status)"',
+            'case "$on_main" in',
+            "ahead | identical) ;;",
+            '*) echo "::error::the commit input is not on nife\'s main"; exit 1 ;;',
+            "esac",
+        ])
+
+    def test_the_record_dispatch_waits_for_the_proposal(self):
+        block = job_block((WORKFLOWS / "pin-bump.yml").read_text(), "notify-record")
+        self.assertIn("    needs: propose", block)
+        self.assertIn("    if: needs.propose.outputs.head != ''", block)
+
+    def test_a_bump_finds_only_its_own_pull_request(self):
+        lookups = [("pin-bump.yml", 2), ("recipe-build.yml", 2), ("record-pin-bump.yml", 3)]
+        for name, count in lookups:
+            with self.subTest(name):
+                lines = (WORKFLOWS / name).read_text().splitlines()
+                self.assertEqual([line for line in lines if "gh pr list --head" in line], [])
+                asked = "pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:"
+                self.assertEqual(len([line for line in lines if asked in line]), count)
 
     def test_no_job_of_the_check_can_write(self):
         self.assertEqual([name for name, _, privileged in jobs(self.DRY_RUNS) if privileged], [])

@@ -16,8 +16,7 @@
 #     automation App (`nife-smelter[bot]`), with the head this run pushed (`--match-head-commit`);
 #   - the diff touches only the `commit` values of pins.toml and the `[package_digest]` lines of
 #     existing recipes (`helpers/pins.py only-bump`);
-#   - each pin is on its repository's main (`helpers/pins.py on-main`), which a `commit` typed into
-#     a manual dispatch need not be.
+#   - each pin is on its repository's main (`helpers/pins.py on-main`).
 # Otherwise it disarms the pull request and says why in its body and the run's summary. arm.yml
 # judges each push again with main's copy of the last two tests, and arms a head they accept
 # whatever this run decided, so a run that is not on main stops before it pushes. The App
@@ -192,12 +191,22 @@ jobs:
         id: plan
         env:
           INPUT_COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           eval "$(helpers/pins.py get nife | sed 's/^/nife_/')"
           eval "$(helpers/pins.py get record | sed 's/^/record_/')"
           if [ -n "$INPUT_COMMIT" ]; then
             target="$INPUT_COMMIT"
+            case "$target" in
+              *[!0-9a-f]*) echo "::error::the commit input is not a full commit id"; exit 1 ;;
+            esac
+            [ "${#target}" -eq 40 ] || { echo "::error::the commit input is not a full commit id"; exit 1; }
+            on_main="$(gh api "repos/$nife_slug/compare/$target...main" --jq .status)"
+            case "$on_main" in
+              ahead | identical) ;;
+              *) echo "::error::the commit input is not on nife's main"; exit 1 ;;
+            esac
           else
             target="$(git ls-remote "$nife_repository" refs/heads/main | cut -f1)"
           fi
@@ -381,15 +390,17 @@ jobs:
           This branch is force-pushed on every scheduled run, so it always proposes main's newest head."
           printf '%s\n' "$body" > "$RUNNER_TEMP/body.md"
 
-          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
+          # Asked with the owner, so only this repository's own branch answers.
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[].number')"
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --title "$title" --body "$body"
             echo "Updated pull request #$existing in place."
           else
             gh pr create --head "$branch" --base main --title "$title" --body "$body"
           fi
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[].number')"
           {
-            echo "pr=$(gh pr list --head "$branch" --state open --json number --jq '.[].number')"
+            echo "pr=$pr"
             echo "head=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
@@ -467,7 +478,8 @@ jobs:
 
   # Name provisional. A moved nife pin can turn the record's lint red in sections nobody edited;
   # this job files that red as one issue in nifeos/record, after the pin has already landed. It
-  # never blocks the pin, and on a pull request it only prints what it would file.
+  # never blocks the pin, and on a pull request it only prints what it would file. It runs from
+  # `main` only, like `propose`.
   record-followup:
     name: file the record follow-up
     runs-on: ubuntu-26.04
@@ -475,6 +487,13 @@ jobs:
     env:
       DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
     steps:
+      - name: Refuse a run that is neither on main nor a dry run
+        run: |
+          if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::record follow-up runs from main only; this run is on $GITHUB_REF"
+            exit 1
+          fi
+
       - name: Refuse the record follow-up without the automation App
         if: env.DRY_RUN != 'true'
         env:
