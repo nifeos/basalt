@@ -16,11 +16,14 @@ Name provisional.
 import datetime
 import hashlib
 import io
+import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import unittest
 from unittest import mock
 
@@ -556,6 +559,35 @@ class TheNoteTool(unittest.TestCase):
         self.assertEqual(exit.exception.code, 1)
         self.assertEqual(self.manifest.read_text(), before)
         self.run.assert_not_called()
+
+
+class ThePlanStep(unittest.TestCase):
+    def run_step(self, stub):
+        text = (HELPERS.parent / ".github" / "workflows" / "recipe-bump.yml").read_text()
+        step = text.split("      - name: Work out what to propose\n", 1)[1].split("\n      - ", 1)[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            (root / "helpers").mkdir()
+            helper = root / "helpers" / "recipe_bump.py"
+            helper.write_text("#!/bin/sh\n" + stub)
+            helper.chmod(0o755)
+            output = root / "output"
+            output.touch()
+            env = {**os.environ, "RECIPE": "fixture", "INPUT_VERSION": "",
+                   "GITHUB_OUTPUT": str(output)}
+            done = subprocess.run(["bash", "-e", "-c", script], cwd=root, env=env,
+                                  capture_output=True, text=True, check=False)
+            return done.returncode, output.read_text()
+
+    def test_a_failed_plan_fails_the_step(self):
+        code, _ = self.run_step(
+            "echo 'URLError: <urlopen error [Errno 111] Connection refused>' >&2\nexit 3\n")
+        self.assertNotEqual(code, 0)
+
+    def test_a_plan_reaches_the_steps_output(self):
+        self.assertEqual(self.run_step("echo skip=false\necho version=1.0.0\n"),
+                         (0, "skip=false\nversion=1.0.0\n"))
 
 
 if __name__ == "__main__":
