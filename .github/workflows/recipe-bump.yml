@@ -146,7 +146,9 @@ jobs:
         id: plan
         env:
           INPUT_VERSION: ${{ inputs.version }}
-        run: helpers/recipe_bump.py plan "$RECIPE" ${INPUT_VERSION:+--version "$INPUT_VERSION"} | tee -a "$GITHUB_OUTPUT"
+        run: |
+          set -eo pipefail
+          helpers/recipe_bump.py plan "$RECIPE" ${INPUT_VERSION:+--version "$INPUT_VERSION"} | tee -a "$GITHUB_OUTPUT"
 
       - name: The App's secrets are needed to start the build
         if: steps.plan.outputs.skip == 'false' && env.DRY_RUN != 'true' && env.AUTOMATION_APP_ID == ''
