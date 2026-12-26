@@ -88,6 +88,7 @@ Name and interface provisional.
 import argparse
 import gzip
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -97,12 +98,18 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import tomllib
+import urllib.error
 import urllib.request
 import zipfile
 
 BASALT = pathlib.Path(__file__).resolve().parent.parent
 USER_AGENT = "basalt-packages (https://github.com/nifeos/basalt)"
+# How many times a source download is tried, and how long it waits first, doubling after each failed
+# try. Names provisional.
+DOWNLOAD_ATTEMPTS = 8
+DOWNLOAD_FIRST_WAIT_SECONDS = 2
 TRIPLES = ["aarch64-unknown-nife", "riscv64-unknown-nife", "x86_64-unknown-nife"]
 CHANNEL = "rolling"
 # The channel a composed boot check reads: the base packages plus the ones only a test image
@@ -299,21 +306,62 @@ def sha256(path):
     return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
 
+def download(url, user_agent=USER_AGENT, timeout=120, label="packages", attempts=DOWNLOAD_ATTEMPTS):
+    """Fetch `url` and return its body bytes. Name: provisional.
+
+    A failure is tried again up to `attempts` times, waiting DOWNLOAD_FIRST_WAIT_SECONDS and
+    doubling (2, 4, 8, 16, 32, 64 and 128 seconds), when it is an HTTP 500 through 599 or 429, a
+    timeout, a connection error or a body that ends early; each retry is printed to stderr. Any
+    other HTTP error is raised at once. The body is returned unchecked: the caller checks its
+    digest.
+
+    A named User-Agent, since kernel.org refuses Python's default one with 403."""
+    wait = DOWNLOAD_FIRST_WAIT_SECONDS
+    for attempt in range(1, attempts + 1):
+        request = urllib.request.Request(url, headers={"User-Agent": user_agent})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as r:
+                try:
+                    return r.read()
+                except http.client.IncompleteRead as error:
+                    raise ConnectionError(f"the body ended early: {error}") from error
+        except urllib.error.HTTPError as error:
+            if error.code != 429 and not 500 <= error.code <= 599:
+                raise
+            failure = error
+        except OSError as error:
+            failure = error
+        if attempt == attempts:
+            raise failure
+        print(
+            f"{label}: {url}: try {attempt} of {attempts} failed ({failure}); "
+            f"trying again in {wait} seconds",
+            file=sys.stderr,
+        )
+        time.sleep(wait)
+        wait *= 2
+
+
 def fetch(url, path, want):
     """`url` into `path`, refused unless it hashes to `want`. A copy already there is kept if it does.
 
     A URL may be an http(s) address or a path inside this repository (relative to BASALT), so a
     source that cannot be reached on the network (kernel.org during an outage, or a runner with no
-    egress) can be vendored under recipes/sources/ and read from there. The digest, not the
-    transport, decides whether the bytes are taken."""
+    egress) can be vendored under recipes/sources/ and read from there. A failed download is tried
+    again; a wrong digest is not. The digest, not the transport, decides whether the bytes are
+    taken."""
     if not path.exists() or sha256(path) != want:
         print(f"packages: fetching {url}")
         if url.startswith(("http://", "https://")):
-            # A named User-Agent: kernel.org refuses Python's default one with 403. The digest, not
-            # the transport, decides whether the bytes are taken.
-            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(request, timeout=120) as r:
-                path.write_bytes(r.read())
+            try:
+                data = download(url)
+            except urllib.error.HTTPError as error:
+                if error.code != 429 and not 500 <= error.code <= 599:
+                    fail(f"{url}: HTTP {error.code} {error.reason}; not retried")
+                fail(f"{url}: gave up after {DOWNLOAD_ATTEMPTS} attempts; last error: {error}")
+            except OSError as error:
+                fail(f"{url}: gave up after {DOWNLOAD_ATTEMPTS} attempts; last error: {error}")
+            path.write_bytes(data)
         elif url.startswith("file://"):
             path.write_bytes(pathlib.Path(url[len("file://"):]).read_bytes())
         else:
