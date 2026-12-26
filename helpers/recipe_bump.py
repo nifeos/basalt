@@ -66,7 +66,6 @@ import subprocess
 import sys
 import tarfile
 import tomllib
-import urllib.request
 
 import packages  # beside this file, which Python puts first on the path
 
@@ -138,9 +137,10 @@ def source_of(recipe):
 
 
 def get(url):
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as r:
-        return r.read()
+    """Fetch `url`, tried again like basalt's other downloads."""
+    return packages.download(
+        url, user_agent=USER_AGENT, timeout=60, label="recipe_bump", attempts=5
+    )
 
 
 # --- crates.io -----------------------------------------------------------------------------------
