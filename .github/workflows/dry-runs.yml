@@ -11,9 +11,8 @@
 #
 # **A `pins.toml` change builds the note tool alone.** The note tool is built from nife at the pin,
 # so a broken note tool holds back a pin bump and a record pin bump until it is fixed, which is
-# intended: before this change the breakage went unseen. A watched recipe's newest release is not
-# rebuilt for a pin change, so a release that is broken for its own reasons does not hold back a
-# nife pin.
+# intended. A watched recipe's newest release is not rebuilt for a pin change, so a release that is
+# broken for its own reasons does not hold back a nife pin.
 #
 # **The verdict fails when a needed dry run did not report.** A dry run that was needed must be
 # `success` and must have reported what it ran: its recipes and plan outputs, or the note tool's
@@ -23,7 +22,8 @@
 # **Nothing here can write.** Every called workflow keeps `contents: read`, receives no secret and
 # pushes nothing; this workflow's jobs hold `contents: read` too. `workflow_dispatch` runs every
 # dry run by hand from a branch other than main, which is how one is checked without a pull
-# request; a dry run on main is refused, because it would run a release's code in a run on main.
+# request; the recipe build dry run refuses main, because it would run a release's code in a run
+# on main.
 #
 # Names provisional: this file, the workflow and its jobs. The one exception is the job name
 # `the dry runs this change needs`: it is the required check's name, and does not change once the

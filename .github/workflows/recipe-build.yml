@@ -178,6 +178,11 @@ jobs:
 
   # Built from main's helpers and the nife pin only, never beside a release's code, then run by
   # `propose` once its SHA-256 matches.
+  #
+  # CodeQL's alert 5 (`actions/cache-poisoning/poisonable-step`) is a false positive. The query
+  # reports a job that runs checked-out code where it can write main's cache, here through a manual
+  # run of dry-runs.yml. `request` fails on main, so this job is skipped there, and no job in this
+  # repository restores a cache (helpers/tests/test_workflow_caches.py).
   note-tool:
     name: build the note tool
     needs: request

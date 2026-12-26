@@ -107,12 +107,12 @@ def needed(paths, all_runs=False):
 def changed(base, head):
     """The paths git says differ between two commits, both names of a rename kept."""
     diff = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", base, head],
+        ["git", "diff", "--name-only", "--no-renames", "-z", base, head],
         capture_output=True,
         text=True,
         check=True,
     )
-    return [line for line in diff.stdout.splitlines() if line]
+    return [path for path in diff.stdout.split("\0") if path]
 
 
 def reported(key, env):
