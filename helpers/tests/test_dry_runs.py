@@ -115,6 +115,33 @@ class WhichDryRuns(unittest.TestCase):
                 self.assertEqual(sorted(dry_runs.changed(base, head)),
                                  ["added.txt", "kept.txt"])
 
+    def test_changed_lists_a_non_ascii_path_unquoted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = pathlib.Path(directory)
+            git = ["git", "-c", "user.name=tests", "-c", "user.email=tests@example.invalid"]
+            subprocess.run(git + ["init", "-q"], cwd=repo, check=True)
+            (repo / "kept.txt").write_text("one\n")
+            subprocess.run(git + ["add", "-A"], cwd=repo, check=True)
+            subprocess.run(git + ["commit", "-q", "-m", "base"], cwd=repo, check=True)
+            base = subprocess.run(git + ["rev-parse", "HEAD"], cwd=repo, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+            (repo / "helpers" / "tests").mkdir(parents=True)
+            (repo / "helpers" / "tests" / "é.py").write_text("pass\n")
+            subprocess.run(git + ["add", "-A"], cwd=repo, check=True)
+            subprocess.run(git + ["commit", "-q", "-m", "change"], cwd=repo, check=True)
+            head = subprocess.run(git + ["rev-parse", "HEAD"], cwd=repo, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+            with contextlib.chdir(repo):
+                changed = dry_runs.changed(base, head)
+                self.assertEqual(changed, ["helpers/tests/é.py"])
+                self.assertEqual(dry_runs.needed(changed), {
+                    "recipe_build": True,
+                    "note_tool": False,
+                    "recipe_bump": True,
+                    "pin_bump": False,
+                    "record_pin_bump": False,
+                })
+
 
 class Verdict(unittest.TestCase):
     def test_a_change_that_needs_no_dry_run_passes(self):
