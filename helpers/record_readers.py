@@ -9,14 +9,16 @@ merges: nife's own lint sections, at a nife checkout, with the record read at th
 checkout's `pins.toml` proposes and both proposed pins given to nife through the pins override. The
 selected sections already include the two that check the mutation pages, so no algorithm change
 holds a nife pin bump: the check fails when those pages are not a regeneration from the proposed
-nife commit.
+nife commit. The gate's nife job uses the same override, so nife's system test reads the record the
+pull request proposes.
 
 Usage:
     helpers/record_readers.py sections <nife>        print the sections it would run, one per line
     helpers/record_readers.py check <nife> <record>  run them; exit 1 when any fails
+    helpers/record_readers.py env <record>           print the override environment, as KEY=VALUE lines
 
 `<nife>` is a checkout of nifeos/nife and `<record>` a checkout of nifeos/record at this
-checkout's `[record]` commit. `check` refuses a `<record>` at any other commit.
+checkout's `[record]` commit. `check` and `env` refuse a `<record>` at any other commit.
 
 **Which sections.** nife's `script/lint` is a list of sections (split by nife's own
 `helpers/lint-no-cargo.awk`), and a section reaches the record when its code does. A file reaches
@@ -31,12 +33,13 @@ cargo build is left out and named, since it needs the whole toolchain and does n
 for what it builds.
 
 **How the record is pinned for nife.** nife reads the pins from `pins.toml` on basalt's main, which
-it finds with `git ls-remote` and `git fetch` of basalt's URL (`qualified_paths._pins`). `check`
+it finds with `git ls-remote` and `git fetch` of basalt's URL (`qualified_paths._pins`). `override`
 commits this checkout's `pins.toml` alone to a scratch repository and points that URL at it
 through git's `url.<base>.insteadOf`, set in the environment (`GIT_CONFIG_COUNT`), so every git
 nife runs sees the proposed pins as basalt's main, and a merge to the real main during the run
 changes nothing. It also gives nife a fresh `$NIFE_PINNED_TREES` and sets `RECORD_TREE` to
-`<record>`, which `record_root` reads only when it is at the pinned commit. Before any section
+`<record>`, which `record_root` reads only when it is at the pinned commit. `env` prints that
+environment as `KEY=VALUE` lines for a later workflow step. Before any section
 runs it asks nife's
 `helpers/record_root.py --commit` which record commit it sees and stops unless that is the proposed
 one, so a change in how nife reads the pins fails here loudly instead of checking the wrong record.
@@ -178,13 +181,13 @@ def git(*args, cwd=None):
     return run.stdout.strip()
 
 
-def check(nife, record):
+def override(record):
+    """(want, scratch, env): the proposed record commit, scratch repository and environment."""
     proposed = pins()
     want = proposed.get("record") or fail(f"{MANIFEST.name} has no [record] table")
     have = git("-C", str(record), "rev-parse", "HEAD")
     if have != want:
         fail(f"{record} is at {have}, and {MANIFEST.name} pins the record at {want}")
-    selected, skipped = sections(nife)
 
     scratch = pathlib.Path(tempfile.mkdtemp(prefix="record-readers-"))
     basalt = scratch / "basalt"
@@ -199,6 +202,20 @@ def check(nife, record):
     env = dict(os.environ, NIFE_PINNED_TREES=str(scratch / "pinned-trees"),
                RECORD_TREE=str(record.resolve()), GIT_CONFIG_COUNT="1",
                GIT_CONFIG_KEY_0=f"url.{basalt.as_uri()}.insteadOf", GIT_CONFIG_VALUE_0=BASALT)
+    return want, scratch, env
+
+
+def print_env(record):
+    """Print `override(record)`'s environment as `KEY=VALUE` lines for a later workflow step."""
+    _, _, env = override(record)
+    for key in ("NIFE_PINNED_TREES", "RECORD_TREE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0",
+                "GIT_CONFIG_VALUE_0"):
+        print(f"{key}={env[key]}")
+
+
+def check(nife, record):
+    selected, skipped = sections(nife)
+    want, _, env = override(record)
     seen = subprocess.run([sys.executable, "helpers/record_root.py", "--commit"], cwd=nife,
                           env=env, capture_output=True, text=True, check=False)
     if seen.returncode or seen.stdout.strip() != want:
@@ -232,6 +249,9 @@ def main(argv):
         print("\n".join(selected))
         for name in skipped:
             print(f"skipped (runs cargo builds): {name}", file=sys.stderr)
+        return 0
+    if len(argv) == 2 and argv[0] == "env":
+        print_env(pathlib.Path(argv[1]).resolve())
         return 0
     if len(argv) == 3 and argv[0] == "check":
         return check(pathlib.Path(argv[1]).resolve(), pathlib.Path(argv[2]).resolve())

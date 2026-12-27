@@ -2,9 +2,10 @@
 # against the record commit it proposes, on nife's main, and fails when they fail.
 #
 # nife's lint reads the design record at the commit the `[record]` table of pins.toml on this
-# repository's main names (nife's `helpers/record_root.py`). The gate and `packages` check nothing
-# about the record, so a record pin that nife's main cannot pass merged green here and turned every
-# nife pull request's lint red from then on: nifeos/record#178 retired interface 2 while nife still
+# repository's main names (nife's `helpers/record_root.py`). The gate's nife job checks nife's
+# system test against the proposed record pin, while `packages` checks nothing about the record, so
+# a record pin nife's main cannot pass would merge green here except for this check and turn nife's
+# pull requests red from then on: nifeos/record#178 retired interface 2 while nife still
 # built its crate, #154 pinned it, and nife was red until nifeos/nife#4239 merged an hour later.
 #
 # **Which nife.** nife's main, not the nife commit pins.toml names. The breakage is in nife's pull

@@ -45,7 +45,7 @@ These checks are required before anything merges into `main`:
 | build the packages at nife's pin | every recipe names a license and license files, every source matches its SHA-256, every patch matches its recipe, and each package builds for aarch64, riscv64 and x86_64 |
 | jig installs them (swish-check-aarch64-riscv64) | a booted nife on aarch64 and riscv64 installs the packages with `jig` and runs them |
 | jig installs them (swish-check-x86_64) | the same on x86_64 |
-| nife at its pin (image build and system test, three architectures) | the pinned nife commit builds and passes its own system test |
+| nife at its pin (image build and system test, three architectures) | the pinned nife commit builds and passes its own system test against the record pin the pull request proposes |
 | lint (recipes, ruff, typos) | every recipe names a license and its license files, ruff is clean on `helpers/*.py`, the helpers' tests pass, and typos is clean on the tree |
 | boots the image it composed (composed-aarch64-riscv64) | an image composed from basalt's own base packages reaches the prompt on aarch64 and riscv64 and passes the shell's check there |
 | boots the image it composed (composed-x86_64) | the same on x86_64 |

@@ -7,6 +7,10 @@
 # here, is the point: basalt depends on one command name in nife, and what the command does is
 # whatever the pinned commit says it does.
 #
+# **The proposed record.** The nife job checks out the record at the `[record]` commit the pull
+# request proposes and uses the same environment override as `helpers/record_readers.py`, so a
+# record commit that fails nife's system test fails the gate on the pull request that proposes it.
+#
 # **One job, not a matrix per architecture.** `script/ci-build test` runs all three legs in one
 # process, and a per-architecture matrix would triple the provisioning (toolchain, QEMU, the
 # build of the whole tree) and the host-crate pass to buy a separate status per architecture. The price is recorded
@@ -53,10 +57,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Read the pin
+      - name: Read the pins
         id: pin
         run: |
           helpers/pins.py get nife | tee -a "$GITHUB_OUTPUT"
+          helpers/pins.py get record | sed 's/^/record_/' | tee -a "$GITHUB_OUTPUT"
 
       # nife is public, so the default token reads it; persist-credentials is off because nothing
       # here pushes to it.
@@ -79,6 +84,14 @@ jobs:
           echo "## nife at \`$PIN\`" >> "$GITHUB_STEP_SUMMARY"
           git log -1 --format='%cd (UTC) %s' --date=format-local:'%Y-%m-%d %H:%M' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check out the record at the proposed pin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ steps.pin.outputs.record_slug }}
+          ref: ${{ steps.pin.outputs.record_commit }}
+          path: record
+          persist-credentials: false
+
       # No cache, here or in any job: release builds no person reviewed run in this repository's
       # workflows, and a cache entry they planted would reach this check. helpers/tests/
       # test_workflow_caches.py says why and fails if a job gains one.
@@ -97,6 +110,19 @@ jobs:
       - name: Provision the toolchain the pinned commit names
         working-directory: nife
         run: script/bootstrap
+
+      - name: Point nife's record readers at the proposed record pin
+        run: helpers/record_readers.py env record >> "$GITHUB_ENV"
+
+      - name: Confirm nife reads the record at the proposed pin
+        env:
+          RECORD_PIN: ${{ steps.pin.outputs.record_commit }}
+        run: |
+          got="$(python3 nife/helpers/record_root.py --commit)"
+          tree="$(python3 nife/helpers/record_root.py --top nife)"
+          echo "nife reads record $got at $tree"
+          [ "$got" = "$RECORD_PIN" ] || { echo "nife reads record $got, not pins.toml's $RECORD_PIN" >&2; exit 1; }
+          [ "$tree" = "$GITHUB_WORKSPACE/record" ] || { echo "nife reads record tree $tree, not $GITHUB_WORKSPACE/record" >&2; exit 1; }
 
       - name: Build the images and run the system test (aarch64, riscv64, x86_64)
         working-directory: nife

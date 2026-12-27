@@ -27,7 +27,9 @@ does not know basalt exists.
 - [`gate`](.github/workflows/gate.yml) checks out the pinned commit and runs nife's own
   `script/ci-build test` there: the toolchain and QEMU that commit names, then each architecture's
   kernel and programs built and the system test suite booted under QEMU on aarch64, riscv64 and
-  x86_64. The test kernels and program archives are kept as the run's artifact for 14 days. Its
+  x86_64. It also checks out the record at the `[record]` pin the pull request proposes and points
+  nife's record reader at it, so the system test checks the record the pull request proposes. The
+  test kernels and program archives are kept as the run's artifact for 14 days. Its
   `lint` job runs `helpers/packages.py check`, ruff on `helpers/*.py`, the helpers' tests
   (`helpers/tests/`) and typos on the tree.
 - [`codeql`](.github/workflows/codeql.yml) scans the workflows and the Python helpers. Dependabot

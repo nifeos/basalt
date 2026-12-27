@@ -2,7 +2,9 @@
 
 The fixture is a small nife tree: a script/lint of five sections split by a stand-in for nife's
 helpers/lint-no-cargo.awk, and helpers that reach the record directly, through an import, through
-a shell helper, or not at all.
+a shell helper, or not at all. `Override` proves the `env` command points git and `RECORD_TREE` at
+the proposed pins and refuses another commit, and `TheGate` holds the gate workflow's wiring of the
+proposed record pin into the nife job.
 """
 
 import contextlib
@@ -17,7 +19,9 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import record_readers
+from test_workflow_caches import WORKFLOWS, jobs
 
 # A stand-in for nife's splitter: a section starts at a column-0 `echo "==> ` line; a section is a
 # cargo section when a line starts with `cargo `. It writes the files `split` mode writes.
@@ -60,6 +64,11 @@ FILES = {
     "helpers/block.sh": 'record="$(python3 helpers/record_root.py)"\n',
     "helpers/plain.py": '"""Mentions helpers/record_root.py in prose and imports nothing."""\nimport os\n',
 }
+
+
+def git(*args):
+    return subprocess.run(["git", *args], check=True, capture_output=True,
+                          text=True).stdout.strip()
 
 
 class Selection(unittest.TestCase):
@@ -151,6 +160,82 @@ class Signing(unittest.TestCase):
                 self.assertEqual(status, 0, out.getvalue())
                 commit = git("-C", str(scratch / "basalt"), "cat-file", "commit", "main")
                 self.assertNotIn("gpgsig", commit)
+
+
+class Override(unittest.TestCase):
+    """`env` prints the environment that points nife's readers at the pins this checkout proposes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.top = pathlib.Path(self.tmp.name)
+        self.record = self.top / "record"
+        git("init", "-q", "-b", "main", str(self.record))
+        (self.record / "a").write_text("a\n")
+        git("-C", str(self.record), "add", "a")
+        git("-C", str(self.record), "-c", "user.name=tests", "-c",
+            "user.email=tests@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q",
+            "-m", "the record")
+        self.head = git("-C", str(self.record), "rev-parse", "HEAD")
+
+    def manifest(self, commit):
+        manifest = self.top / "pins.toml"
+        manifest.write_text("[record]\n"
+                            'repository = "https://github.com/nifeos/record"\n'
+                            f'commit = "{commit}"\n')
+        return manifest
+
+    def test_env_points_git_and_record_at_the_proposed_pins(self):
+        manifest = self.manifest(self.head)
+        scratch = self.top / "scratch"
+        scratch.mkdir()
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(record_readers, "MANIFEST", manifest), \
+                mock.patch.object(tempfile, "mkdtemp", return_value=str(scratch)), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = record_readers.main(["env", str(self.record)])
+        self.assertEqual(status, 0, err.getvalue())
+        env = dict(line.split("=", 1) for line in out.getvalue().splitlines())
+        self.assertEqual(env["RECORD_TREE"], str(self.record.resolve()))
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "1")
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")}
+        remote = subprocess.run(
+            ["git", "ls-remote", "https://github.com/nifeos/basalt", "refs/heads/main"],
+            env=clean | env, check=True, capture_output=True, text=True).stdout
+        sha = remote.split()[0]
+        self.assertEqual(sha, git("-C", str(scratch / "basalt"), "rev-parse", "main"))
+        shown = subprocess.run(["git", "-C", str(scratch / "basalt"), "show", f"{sha}:pins.toml"],
+                               check=True, capture_output=True, text=True).stdout
+        self.assertEqual(shown, manifest.read_text())
+
+    def test_env_refuses_a_record_at_another_commit(self):
+        manifest = self.manifest("0" * 40)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(record_readers, "MANIFEST", manifest), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as refused:
+                record_readers.main(["env", str(self.record)])
+        self.assertEqual(refused.exception.code, 1)
+        self.assertIn("pins the record at", err.getvalue())
+
+
+class TheGate(unittest.TestCase):
+    def test_nife_job_reads_the_proposed_record_pin(self):
+        text = (WORKFLOWS / "gate.yml").read_text()
+        block = "\n".join(next(lines for name, lines, _ in jobs(text) if name == "nife"))
+        for needle in [
+            "helpers/pins.py get record | sed 's/^/record_/'",
+            "repository: ${{ steps.pin.outputs.record_slug }}",
+            "ref: ${{ steps.pin.outputs.record_commit }}",
+            "path: record",
+            'helpers/record_readers.py env record >> "$GITHUB_ENV"',
+        ]:
+            self.assertIn(needle, block)
+        override = block.index('helpers/record_readers.py env record >> "$GITHUB_ENV"')
+        confirm = block.index("python3 nife/helpers/record_root.py --commit")
+        build = block.index("run: script/ci-build test")
+        self.assertLess(override, confirm)
+        self.assertLess(confirm, build)
 
 
 if __name__ == "__main__":
