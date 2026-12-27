@@ -212,9 +212,9 @@ class Override(unittest.TestCase):
         manifest = self.manifest("0" * 40)
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(record_readers, "MANIFEST", manifest), \
-                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            with self.assertRaises(SystemExit) as refused:
-                record_readers.main(["env", str(self.record)])
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as refused:
+            record_readers.main(["env", str(self.record)])
         self.assertEqual(refused.exception.code, 1)
         self.assertIn("pins the record at", err.getvalue())
 
