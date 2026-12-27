@@ -125,6 +125,20 @@ class ThePublishRun(unittest.TestCase):
         self.assertIn('[ "$got" = "$SITE_DIGEST" ]', text)
         self.assertIn("${{ needs.publish.outputs.site }}", "\n".join(block))
 
+    def test_backup_writes_the_second_sites_repository_settings(self):
+        block = job(PUBLISH, "backup")
+        push = next(s for s in steps(block) if "BACKUP_DEPLOY_KEY" in "\n".join(s))
+        text = "\n".join(line[10:] if line.startswith(" " * 10) else line for line in push)
+        expected = (
+            "cat > site/.github/repository-settings.toml <<'EOF'\n"
+            'profile = "not-rust"\n'
+            'description = "basalt\'s index at its second address, basalt.crickertech.com '
+            '(GitHub Pages). Filled by nifeos/basalt\'s publish; do not commit here."\n'
+            "EOF\n")
+        self.assertIn("mkdir -p site/.github\n", text)
+        self.assertIn(expected, text)
+        self.assertLess(text.index("repository-settings.toml"), text.index("git add -A"))
+
 
 class AFailedReproduceFailsTheRequiredChecks(unittest.TestCase):
     def test_reproduce_fails_rather_than_skips(self):

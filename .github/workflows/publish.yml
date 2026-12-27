@@ -210,10 +210,11 @@ jobs:
   # "P1: a second Pages site in nifeos for basalt.crickertech.com"). Pages serves one custom domain
   # per site, so it is the site of its own repository, nifeos/basalt-backup, which serves its
   # `pages` branch. This job replaces that branch with the very files `publish` deployed, once they
-  # hash to the digest `publish` took, plus the two a branch-built site needs: CNAME (its custom
-  # domain) and .nojekyll (serve files as they are). A separate job so that a failure here never
-  # holds back basalt.nifeos.org; it fails loudly rather than skipping when its deploy key is
-  # missing.
+  # hash to the digest `publish` took, plus what a branch-built site needs: CNAME (its custom
+  # domain), .nojekyll (serve files as they are), and the repository settings file of
+  # nifeos/basalt-backup (`.github/repository-settings.toml`, partsfoundry/crate-workflows#534
+  # step 2). A separate job so that a failure here never holds back basalt.nifeos.org; it fails
+  # loudly rather than skipping when its deploy key is missing.
   #
   # Names provisional: the job, the repository, the branch and the secret.
   backup:
@@ -267,6 +268,13 @@ jobs:
           helpers/index_page.py web/index.html site backup
           echo "$DOMAIN" > site/CNAME
           touch site/.nojekyll
+          # The repository settings file of nifeos/basalt-backup (partsfoundry/crate-workflows#534
+          # step 2): the branch is replaced on every publish, so publish writes it each time.
+          mkdir -p site/.github
+          cat > site/.github/repository-settings.toml <<'EOF'
+          profile = "not-rust"
+          description = "basalt's index at its second address, basalt.crickertech.com (GitHub Pages). Filled by nifeos/basalt's publish; do not commit here."
+          EOF
           install -m 700 -d ~/.ssh
           (umask 077; printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/backup_site)
           # github.com's host keys, from its own API over TLS rather than trusted on first use.
