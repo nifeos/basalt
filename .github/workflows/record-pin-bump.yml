@@ -16,8 +16,10 @@
 # **A proposal, not a push.** Like the nife pin bump (`pin-bump.yml`), the bump lands as a pull
 # request on one branch, `pin/record`, force-pushed on each run so there is only ever one open, and
 # the required checks run on it. Unlike that one, this run does not arm auto-merge: a person or an
-# agent merges it or arms it. The gate and `packages` check nothing about the record, so their green
-# says only that the rest of basalt is unchanged, and a merge to main still publishes a Release.
+# agent merges it or arms it. The gate runs the pinned nife commit's system test against the
+# proposed record, and `packages` checks nothing about the record, so their green says only that
+# the pinned nife and the proposed record pass and the rest of basalt is unchanged; a merge to
+# main still publishes a Release.
 #
 # **Which identity.** The automation App's (`AUTOMATION_APP_ID`, `AUTOMATION_APP_KEY`), as an
 # installation token, so the pull request starts its own required checks. GitHub starts no workflow
@@ -266,9 +268,10 @@ jobs:
           [what changed]($REPOSITORY/compare/$CURRENT...$TARGET). Every commit on the record's main
           passed its \`record lint\` check on the way in, through the record's merge queue.
 
-          The record has no build, so the gate and \`packages\` check nothing about it here: their green
-          says the rest of basalt is unchanged. The diff is the one \`commit\` line of \`[record]\` in
-          \`pins.toml\`, and the workflow refuses any other change before it pushes.
+          The record has no build. The gate runs the pinned nife commit's system test against the proposed
+          record, and \`packages\` checks nothing about the record, so their green says the pinned nife and
+          the proposed record pass and the rest of basalt is unchanged. The diff is the one \`commit\` line
+          of \`[record]\` in \`pins.toml\`, and the workflow refuses any other change before it pushes.
 
           This branch is force-pushed on every run, so it always proposes the record's newest main.
           This workflow does not arm auto-merge. A person or an agent merges it or arms it; once armed, it
