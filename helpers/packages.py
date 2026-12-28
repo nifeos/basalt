@@ -75,12 +75,13 @@ and 897); a source with `unpack = true` is a zip extracted beside it, no member 
 
 `base` builds the base image's packages rather than a recipe's program, and names no program of its
 own: the membership is the pinned checkout's `packages/<name>.package.toml` files and the list is
-its `packages/base-image.toml` (nife milestone 909). One `cargo xtask base-packages <arch>` per
-architecture builds and packs them with that commit's own producer, and this verb lays the packages
-and their source archives out as the repository `build` writes. `--test` passes the pin's `--test`,
-which adds the `fixtures` package (the kernel's boot self-test runs it) and `demos` (the shell's
-check types at it). No release image carries them, so their archives and index lines go to a `test`
-channel beside `rolling`, never into it.
+its `packages/base-image.toml` (nife milestone 909). One `cargo xtask base-packages <arch> --release`
+per architecture for a release build, or `--test` for a test build, builds and packs them with that
+commit's own producer, and this verb lays the packages and their source archives out as the
+repository `build` writes. `--test` passes the pin's `--test`, which adds the `fixtures` package
+(the kernel's boot self-test runs it) and `demos` (the shell's check types at it). No release image
+carries them, so their archives and index lines go to a `test` channel beside `rolling`, never into
+it.
 
 Name and interface provisional.
 """
@@ -833,9 +834,15 @@ def base_recipe():
 
 def release_packages(image, owners):
     """The packages a release image carries: the owner of each program in the pin's image
-    definition. Anything else a `--test` build packs (`fixtures`, `demos`, a test recipe's package)
-    is a test package, and goes to `TEST_CHANNEL` only. Name: provisional."""
-    return {owners[program] for program in image["programs"]}
+    definition, and the owner of the `kernel` program when the pin's package definitions name it
+    (nife packs the kernel into the `kernel` package although the image definition does not list
+    it, since firmware enters it). Anything else a `--test` build packs (`fixtures`, `demos`, a
+    test recipe's package) is a test package, and goes to `TEST_CHANNEL` only. Name:
+    provisional."""
+    release = {owners[program] for program in image["programs"]}
+    if "kernel" in owners:
+        release.add(owners["kernel"])
+    return release
 
 
 def base_channels(name, release, test):
@@ -933,11 +940,12 @@ def is_test_recipe_package(stem, test_recipes, test):
 def build_base(nife, repository, triples, test=False):
     """Build the base packages at the pinned nife commit and lay them out as the repository.
 
-    One `cargo xtask base-packages <arch> [--test]` per architecture, which builds the programs and
-    packs one `.nifepkg` per base package with that commit's own producer. The packages and their
-    source archives land where `build` puts them, so `publish` serves the base beside every other
+    One `cargo xtask base-packages <arch> --release` per architecture for a release build, or
+    `--test` for a test build, which builds the programs and packs one `.nifepkg` per base package
+    with that commit's own producer. The packages and their source archives land where `build`
+    puts them, so `publish` serves the base beside every other
     package. `test` asks the pin for its test image's packages too (`fixtures`, and any other package
-    owning no program of the image definition) and lays those, and the index that lists them, in
+    that `release_packages` does not name) and lays those, and the index that lists them, in
     `TEST_CHANNEL` beside `rolling`: a composed boot check reads that channel, and
     an index `publish` serves never names a package a release image does not carry. Composing the
     image is `cargo xtask base-image <arch> --from <repository> --catalog <index>`, run by the job
@@ -977,7 +985,8 @@ def build_base(nife, repository, triples, test=False):
         packages = nife / "target" / "packages"
         # One architecture's packages at a time, so the catalogue this writes is that arch's.
         shutil.rmtree(packages, ignore_errors=True)
-        run(["cargo", "xtask", "base-packages", arch] + (["--test"] if test else []), cwd=nife)
+        flags = ["--test"] if test else ["--release"]
+        run(["cargo", "xtask", "base-packages", arch] + flags, cwd=nife)
         built = sorted(packages.glob("*.nifepkg"))
         if not built:
             fail(f"base-packages wrote no packages for {arch}")
