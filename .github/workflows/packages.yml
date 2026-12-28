@@ -22,8 +22,8 @@
 # ramdisk from them with the pin's `cargo xtask base-image`, boots it, and types the pin's shell
 # check (`script/swish-check --composed`) at its prompt. No binary in the image's ramdisk came from
 # nife's tree build, and neither did the check's disk seed or test recipes. The kernel, and on
-# x86_64 the UEFI loader, are still built from the pin's crates. Its two boots are required checks
-# (see CONTRIBUTING.md); their names are provisional.
+# x86_64 the UEFI boot file, come from the `kernel` package in the repository. Its two boots are
+# required checks (see CONTRIBUTING.md); their names are provisional.
 #
 # Nothing here publishes. A run on main that passes every job starts publish.yml, a workflow of its
 # own, which puts the packages on a Release and the index on Pages and the second address. It is
@@ -361,8 +361,11 @@ jobs:
       # programs the kernel's boot self-test runs, `demos`, which the shell's check types at, and
       # one package per test recipe. The test catalog vouches for the recipes' packages, and the
       # check seeds its disk from them. `base` puts them all, and the index that lists them, in the
-      # `test` channel beside `rolling`, which is what the composer's `--test` reads. Their archives
-      # never enter `rolling`, so a published index cannot name a package no release image carries.
+      # `test` channel beside `rolling`, which is what the composer's `--test` reads. The test
+      # packages' own archives never enter `rolling`, so a published index cannot name a package no
+      # release image carries. A `--test` build also puts the test image's `kernel` package in
+      # `rolling` beside the other release packages, which a release image then refuses to compose
+      # from (see `BUGS` in README.md).
       - name: Build the base packages at the pin into the repository
         run: helpers/packages.py base nife repository --triples ${{ matrix.triples }} --test
 
@@ -376,11 +379,11 @@ jobs:
       # it runs by path). It takes `jig` from the archive it boots, and `rg` from `build`'s
       # repository through `basalt-fetch`.
       #
-      # Two inputs still come from this checkout. One is the kernel, which `base-image` builds (nife
-      # milestone 909's next step packages it), with the UEFI loader around it on x86_64. The other
-      # is the files `rg` searches (`git ls-files`), which `base`'s staged copy lacks. nife asks for
-      # `base-image` to be the last build before the check for its architecture, so each
-      # architecture composes and checks before the next begins.
+      # One input still comes from this checkout: the files `rg` searches (`git ls-files`), which
+      # `base`'s staged copy lacks. The kernel, and on x86_64 the UEFI boot file, come from the
+      # `kernel` package in the repository. nife asks for `base-image` to be the last build before
+      # the check for its architecture, so each architecture composes and checks before the next
+      # begins.
       - name: Compose and boot the image from the repository, then type at its prompt
         working-directory: nife
         run: |

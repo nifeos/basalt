@@ -1,7 +1,7 @@
 """Tests of which channel `helpers/packages.py base --test` lays each package in: a package owning
-a program of the pin's image definition is a release package and goes to `rolling` (and the test
-channel), and any other package a test build packs, a test recipe's among them, goes to the test
-channel only.
+a program of the pin's image definition, or the pin's `kernel` program, is a release package and
+goes to `rolling` (and the test channel), and any other package a test build packs, a test
+recipe's among them, goes to the test channel only.
 
     python3 -m unittest discover -s helpers/tests
 
@@ -43,6 +43,12 @@ class ReleasePackages(unittest.TestCase):
         image = {"programs": ["ls", "cat"]}
         owners = {"ls": "core-tools", "cat": "core-tools"}
         self.assertEqual(packages.release_packages(image, owners), {"core-tools"})
+
+    def test_the_kernel_package_is_a_release_package_when_the_pin_names_its_program(self):
+        image = {"programs": ["swish"]}
+        owners = {"swish": "shell", "kernel": "kernel"}
+        self.assertEqual(packages.release_packages(image, owners), {"shell", "kernel"})
+        self.assertEqual(packages.release_packages(image, {"swish": "shell"}), {"shell"})
 
 
 class BaseChannels(unittest.TestCase):
@@ -240,6 +246,9 @@ class BuildBase(unittest.TestCase):
             'name = "shell"\nprograms = ["swish"]\n'
         )
         (nife / "packages" / "fixtures.package.toml").write_text('name = "fixtures"\n')
+        (nife / "packages" / "kernel.package.toml").write_text(
+            'name = "kernel"\nprograms = ["kernel"]\n'
+        )
         # One recipe at the base version, which the suffix check alone would misread, and one at
         # another version.
         for name, version in (("dialer", self.VERSION), ("greeting", "0.2.0")):
@@ -254,10 +263,15 @@ class BuildBase(unittest.TestCase):
         return nife
 
     def fake_run(self, cmd, cwd, env=None):
+        self.commands = []
+        self.commands.append(cmd)
         arch = cmd[3]
         out = pathlib.Path(cwd) / "target" / "packages"
         out.mkdir(parents=True, exist_ok=True)
-        stems = [f"shell-{self.VERSION}-{arch}"]
+        stems = [
+            f"kernel-{self.VERSION}-{arch}",
+            f"shell-{self.VERSION}-{arch}",
+        ]
         if "--test" in cmd:
             stems += [
                 f"fixtures-{self.VERSION}-{arch}",
@@ -288,10 +302,14 @@ class BuildBase(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             repository = self.build(d, test=True)
             v = self.VERSION
-            self.assertEqual(self.index(repository, packages.CHANNEL), [f"shell-{v}-aarch64"])
+            self.assertEqual(
+                self.index(repository, packages.CHANNEL),
+                [f"kernel-{v}-aarch64", f"shell-{v}-aarch64"],
+            )
             self.assertEqual(
                 sorted(self.index(repository, packages.TEST_CHANNEL)),
                 sorted([
+                    f"kernel-{v}-aarch64",
                     f"shell-{v}-aarch64",
                     f"fixtures-{v}-aarch64",
                     f"dialer-{v}-aarch64",
@@ -330,6 +348,28 @@ class BuildBase(unittest.TestCase):
                     nife, pathlib.Path(d) / "repository", ["aarch64-unknown-nife"], test=False
                 )
             self.assertIn("a test recipe's package in a release build", err.getvalue())
+
+    def test_the_kernel_package_goes_to_rolling_in_a_release_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            repository = self.build(d, test=False)
+            v = self.VERSION
+            self.assertEqual(
+                self.index(repository, packages.CHANNEL),
+                [f"kernel-{v}-aarch64", f"shell-{v}-aarch64"],
+            )
+            self.assertFalse((repository / packages.TEST_CHANNEL).exists())
+            self.assertEqual(
+                self.commands,
+                [["cargo", "xtask", "base-packages", "aarch64", "--release"]],
+            )
+
+    def test_a_test_build_passes_test_and_not_release(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.build(d, test=True)
+            self.assertEqual(
+                self.commands,
+                [["cargo", "xtask", "base-packages", "aarch64", "--test"]],
+            )
 
 
 if __name__ == "__main__":
