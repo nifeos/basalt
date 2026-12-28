@@ -1,0 +1,3 @@
+profile = "not-rust"
+description = "The first-party nife distribution: nife pinned at a commit, gated by its own system test, bumped daily."
+site = "https://basalt.nifeos.org"
