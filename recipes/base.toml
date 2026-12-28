@@ -17,7 +17,7 @@
 # invocation, the three architectures, the repository and the boot.
 #
 # **No `[package_digest]` table.** That table holds one digest per architecture for one package;
-# the base is fifteen packages times three architectures. Their digests are the index lines this
+# the base is a set of packages times three architectures. Their digests are the index lines this
 # build writes, one per package per architecture, and the `composed` job compares a package's bytes
 # against them when it composes. Nothing publishes those lines yet, so a byte that moves without
 # changing an index passes; README.md's BUGS says so, and what closes it is milestone 909's item 2.

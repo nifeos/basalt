@@ -361,8 +361,11 @@ jobs:
       # programs the kernel's boot self-test runs, `demos`, which the shell's check types at, and
       # one package per test recipe. The test catalog vouches for the recipes' packages, and the
       # check seeds its disk from them. `base` puts them all, and the index that lists them, in the
-      # `test` channel beside `rolling`, which is what the composer's `--test` reads. Their archives
-      # never enter `rolling`, so a published index cannot name a package no release image carries.
+      # `test` channel beside `rolling`, which is what the composer's `--test` reads. The test
+      # packages' own archives never enter `rolling`, so a published index cannot name a package no
+      # release image carries. A `--test` build also puts the test image's `kernel` package in
+      # `rolling` beside the other release packages, which a release image then refuses to compose
+      # from (see `BUGS` in README.md).
       - name: Build the base packages at the pin into the repository
         run: helpers/packages.py base nife repository --triples ${{ matrix.triples }} --test
 

@@ -266,6 +266,10 @@ commit=e2ee497174609a23288898a355c933d639dda53c
   test image's packages (`fixtures`, `demos` and the test recipes') can be composed without ever
   entering `rolling`; a second consumer of a composed test image rebuilds the base packages for
   itself.
+- **The `kernel` package in `rolling` after `base --test` is the test image's.** It is measured
+  against the test archive, and on x86_64 its boot file embeds that archive, so `base-image`
+  refuses it for a release image. Build without `--test` for a `rolling` that a release image
+  composes from.
 - **Nothing is published until calef's steps above are done.** Until then the repository lives
   only as a workflow artifact, and the check serves it from nife's test index host.
 - **Fetching a Release asset needs a `jig` from nife#2048 or later.** An older `jig` cannot read
