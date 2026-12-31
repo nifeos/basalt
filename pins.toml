@@ -18,8 +18,8 @@
 
 [nife]
 repository = "https://github.com/nifeos/nife"
-commit = "0663aebcf994967207ce730045430229dc02763f"
+commit = "a5223709e892b71acbdd399c4bc2ab6c9a46b6d4"
 
 [record]
 repository = "https://github.com/nifeos/record"
-commit = "faa2d2dc94333d5856fb007ff7bec57e31c4a4ad"
+commit = "c29b0b6efe6e0b7d4e5114c9d9e85a4b6f66af2d"
