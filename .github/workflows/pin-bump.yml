@@ -83,15 +83,23 @@
 # against the checkout's pin and prints the title and body it would write, and files nothing. The
 # follow-up job's name is provisional.
 #
+# The issue body carries the five fields triage asks for (Customer, Driver, Scope, Acceptance and
+# Dependencies) between two provisional markers, `<!-- record-followup:start -->` and
+# `<!-- record-followup:end -->`. An update replaces only the block between those markers, so notes
+# and additions others made to the issue stay.
+#
 # The issue carries the label `main-red`. An orchestrator pass lifts a repository's rest for an open
 # issue that has this label and a trusted author (nifeos/agent_workflow@f2936df0c), so the red main
 # gets a lane at the next pass and not at the repository's ordinary turn. For the same reason the
 # job updates an issue with this title only when the automation App opened it. The issue is filed
 # before the label is set, and a label that cannot be set fails the job after the issue is filed.
+# The same step sets the issue's native `Priority` field to `urgent` after the label; when the token
+# cannot see or write the field it warns and leaves the issue and the label standing.
 #
 # Names provisional: the file, the workflow, the job, the `record-followup` job (named
-# `file the record follow-up`), the branch `pin/nife`, the environment `automation` and the label
-# `main-red` (minted in nifeos/agent_workflow#547).
+# `file the record follow-up`), the branch `pin/nife`, the environment `automation`, the label
+# `main-red` (minted in nifeos/agent_workflow#547) and the two markers
+# `<!-- record-followup:start -->` and `<!-- record-followup:end -->`.
 name: pin bump
 
 on:
@@ -633,6 +641,7 @@ jobs:
           python3 - "$RUNNER_TEMP/record-lint.log" "$RUNNER_TEMP/record-lint-list.tsv" \
             "$failed_ids" "$pin" "$basalt_commit" "$record_commit" \
             "$RUNNER_TEMP/issue-title.txt" "$RUNNER_TEMP/issue-body.md" <<'PY'
+          import datetime
           import pathlib
           import sys
 
@@ -672,8 +681,38 @@ jobs:
                   lines = lines[:200] + ["... truncated; see the workflow run"]
               return lines
 
+          now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           title = f"Record lint is red at nife pin {pin}"
+          failed_items = ", ".join(
+              f"`{section_id}`: {names.get(section_id, 'name not found in `script/lint --list`')}"
+              for section_id in failed
+          )
           lines = [
+              "<!-- record-followup:start -->",
+              "### Customer",
+              "",
+              "The lanes of `nifeos/record`, whose `main` is red.",
+              "",
+              "### Driver",
+              "",
+              f"The `script/lint` check failed at `{now}` against `nifeos/record` main at `{record_commit}`, "
+              f"with `nifeos/basalt` at `{basalt_commit}`, which pins nife at `{pin}`. "
+              f"{len(failed)} section{'s' if len(failed) != 1 else ''} failed: {failed_items}.",
+              "",
+              "### Scope",
+              "",
+              f"Make the `script/lint` check of `nifeos/record` pass again at nife pin `{pin}`.",
+              "",
+              "### Acceptance",
+              "",
+              f"A run of `script/lint` in `nifeos/record` at nife pin `{pin}` exits 0.",
+              "",
+              "### Dependencies",
+              "",
+              "None.",
+              "",
+              "### Details",
+              "",
               f"The lint ran against `nifeos/basalt` commit `{basalt_commit}`, which pins nife at `{pin}`.",
               "",
               f"The `nifeos/record` checkout linted is `main` at `{record_commit}`.",
@@ -694,6 +733,7 @@ jobs:
               lines.append("~~~~")
               lines.append("")
           lines.append("A later run for the same pin updates this issue, and closing it belongs to the record owner.")
+          lines.append("<!-- record-followup:end -->")
           pathlib.Path(title_path).write_text(title + "\n")
           pathlib.Path(body_path).write_text("\n".join(lines).rstrip() + "\n")
           PY
@@ -740,6 +780,33 @@ jobs:
           PY
           )"
           if [ -n "$number" ]; then
+            if ! gh api "repos/nifeos/record/issues/$number" --jq .body \
+                > "$RUNNER_TEMP/existing-body.md"; then
+              echo "::error::record follow-up: could not read issue #$number in nifeos/record; the automation App needs issues: write on nifeos/record."
+              exit 1
+            fi
+            python3 - "$RUNNER_TEMP/existing-body.md" "$RUNNER_TEMP/issue-body.md" <<'PY'
+          import pathlib
+          import sys
+
+          existing_path, body_path = sys.argv[1:]
+          existing = pathlib.Path(existing_path).read_text(newline="").removesuffix("\n")
+          generated = pathlib.Path(body_path).read_text(newline="")
+          start_marker = "<!-- record-followup:start -->"
+          end_marker = "<!-- record-followup:end -->"
+          end = existing.rfind(end_marker)
+          start = existing.rfind(start_marker, 0, end) if end != -1 else -1
+          if start != -1:
+              merged = existing[:start] + generated.rstrip("\n") + existing[end + len(end_marker):]
+          elif existing:
+              if existing.endswith("\n"):
+                  merged = existing + "\n" + generated
+              else:
+                  merged = existing + "\n\n" + generated
+          else:
+              merged = generated
+          pathlib.Path(body_path).write_text(merged, newline="")
+          PY
             if ! gh issue edit "$number" --repo nifeos/record --title "$title" \
                 --body-file "$RUNNER_TEMP/issue-body.md"; then
               echo "::error::record follow-up: could not update/create an issue in nifeos/record; the automation App needs issues: write on nifeos/record."
@@ -764,3 +831,85 @@ jobs:
             echo "::error::record follow-up: filed issue #$number in nifeos/record, but could not set the label main-red on it; the automation App needs issues: write on nifeos/record."
             exit 1
           fi
+          python3 - "$number" <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          number = sys.argv[1]
+          NATIVE_QUERY = '''query($owner: String!, $name: String!, $number: Int!) {
+            repository(owner: $owner, name: $name) {
+              owner {
+                ... on Organization {
+                  issueTypes(first: 100) { nodes { id name isEnabled } }
+                  issueFields(first: 100) {
+                    nodes { ... on IssueFieldSingleSelect { id name options { id name } } }
+                  }
+                }
+              }
+              issue(number: $number) {
+                id viewerCanSetFields
+                issueType { name }
+                issueFieldValues(first: 100) {
+                  nodes {
+                    ... on IssueFieldSingleSelectValue {
+                      name field { ... on IssueFieldSingleSelect { name } }
+                    }
+                  }
+                }
+              }
+            }
+          }'''
+          SET_PRIORITY_MUTATION = '''mutation($issue: ID!, $field: ID!, $option: ID!) {
+            setIssueFieldValue(input: {issueId: $issue, issueFields: [{fieldId: $field, singleSelectOptionId: $option}]}) { issue { id } }
+          }'''
+
+          def warn(reason):
+              print(f"::warning::record follow-up: could not set Priority urgent on issue #{number}: {reason}; the next triage sets it from the main-red label")
+
+          def gh(*args):
+              done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+              if done.returncode != 0:
+                  message = (done.stderr or done.stdout).strip().splitlines()
+                  raise RuntimeError(message[0] if message else f"gh exited {done.returncode}")
+              return done.stdout
+
+          try:
+              answer = json.loads(gh(
+                  "api", "graphql", "-f", "owner=nifeos", "-f", "name=record",
+                  "-F", f"number={number}", "-f", "query=" + NATIVE_QUERY))
+              repository = answer["data"]["repository"]
+              issue = repository["issue"]
+              if not issue["viewerCanSetFields"]:
+                  warn("viewerCanSetFields is false")
+                  sys.exit(0)
+              fields = {}
+              for field in ((repository["owner"].get("issueFields") or {}).get("nodes") or []):
+                  if field == {}:
+                      continue
+                  fields[field["name"]] = (field["id"], {
+                      option["name"].lower(): option["id"] for option in field["options"]})
+              value = None
+              for item in issue["issueFieldValues"]["nodes"]:
+                  if item and (item.get("field") or {}).get("name") == "Priority":
+                      value = item["name"].lower()
+              priority = fields.get("Priority")
+              if priority is None:
+                  warn("the organization has no Priority field")
+                  sys.exit(0)
+              field_id, options = priority
+              if "urgent" not in options:
+                  warn("the organization has no Priority option urgent")
+                  sys.exit(0)
+              if value == "urgent":
+                  sys.exit(0)
+              if value is not None and value not in ("low", "medium", "high"):
+                  sys.exit(0)
+              try:
+                  gh("api", "graphql", "-f", f"issue={issue['id']}", "-f", f"field={field_id}",
+                     "-f", f"option={options['urgent']}", "-f", "query=" + SET_PRIORITY_MUTATION)
+              except RuntimeError as err:
+                  warn(f"the mutation was refused ({err})")
+          except Exception as err:
+              warn(str(err))
+          PY
