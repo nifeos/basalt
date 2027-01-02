@@ -43,8 +43,11 @@ does not know basalt exists.
   When a nife pin lands on `main` (the workflow also runs on a push to `main` that touches
   `pins.toml`, with the daily schedule as a fallback), it runs `nifeos/record`'s `script/lint` at
   that pin and opens or updates one open issue in `nifeos/record` for the failing sections, with the
-  pin commit and the record commit. The issue carries the label `main-red`; the
-  [workflow's header](.github/workflows/pin-bump.yml) says what the label does. A red record never
+  pin commit and the record commit. The issue carries the five fields triage asks for (Customer,
+  Driver, Scope, Acceptance and Dependencies). The issue carries the label `main-red`, and its
+  native `Priority` field is set to `urgent` in the same step; the
+  [workflow's header](.github/workflows/pin-bump.yml) says what the label does. An update replaces
+  only the workflow's own block and keeps additions others made to the issue. A red record never
   blocks the pin, and closing the issue belongs to the record owner.
 - [`record pin bump`](.github/workflows/record-pin-bump.yml) proposes `[record]` on the branch
   `pin/record`, after each merge to the record's main (a dispatch the record sends) and once a day.
