@@ -56,9 +56,11 @@ elif args[:2] == ["api", "graphql"]:
             sys.exit("unexpected native read target: " + " ".join(args))
         options = [{"id": f"OPTION_{level}", "name": level}
                    for level in ("Low", "Medium", "High", "Urgent")]
-        fields = [{"id": "FIELD_PRIORITY", "name": "Priority", "options": options}]
+        fields = []
+        if case.get("has_priority_field", True):
+            fields.append({"id": "FIELD_PRIORITY", "name": "Priority", "options": options})
         values = []
-        if case["priority"] is not None:
+        if case.get("has_priority_field", True) and case["priority"] is not None:
             values.append({"name": case["priority"], "field": {"name": "Priority"}})
         answer = {"data": {"repository": {
             "owner": {
@@ -90,8 +92,9 @@ elif args[:2] == ["issue", "create"]:
 elif args[:2] == ["issue", "edit"]:
     if "--body-file" in args:
         path = args[args.index("--body-file") + 1]
-        with open(os.environ["GH_EDITED_BODY"], "w") as out:
-            out.write(open(path).read())
+        with open(path, newline="") as src, \\
+                open(os.environ["GH_EDITED_BODY"], "w", newline="") as out:
+            out.write(src.read())
     sys.exit(1 if "--add-label" in args and not case["can_set"] else 0)
 elif args[:3] == ["label", "create", "main-red"]:
     sys.exit(0 if case["can_create"] else 1)
@@ -200,14 +203,14 @@ class TheRecordBodyIsComplete(unittest.TestCase):
 class TheRecordIssueIsLabelled(unittest.TestCase):
     def follow_up(self, issues=(), label_exists=False, can_create=True, can_set=True,
                   existing_body="", priority=None, can_set_fields=True,
-                  refuse_field_write=False, body="body\n"):
+                  has_priority_field=True, refuse_field_write=False, body="body\n"):
         """Run the step; return the process, `gh` calls, summary and edited body."""
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
             (temp / "gh").write_text(GH)
             (temp / "gh").chmod(0o755)
             (temp / "issue-title.txt").write_text(TITLE + "\n")
-            (temp / "issue-body.md").write_text(body)
+            (temp / "issue-body.md").write_text(body, newline="")
             (temp / "step.sh").write_text(step_script())
             (temp / "calls").touch()
             (temp / "summary").touch()
@@ -221,6 +224,7 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
                 "existing_body": existing_body,
                 "priority": priority,
                 "can_set_fields": can_set_fields,
+                "has_priority_field": has_priority_field,
                 "refuse_field_write": refuse_field_write,
             }
             env = dict(
@@ -242,7 +246,7 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
             )
             calls = [json.loads(line) for line in (temp / "calls").read_text().splitlines()]
             return (done, calls, (temp / "summary").read_text(),
-                    (temp / "edited-body").read_text())
+                    (temp / "edited-body").read_text(newline=""))
 
     def changes(self, calls):
         """The calls that write to the repository, each as its first three words and label."""
@@ -327,22 +331,40 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
             "<!-- record-followup:end -->\n\n"
             "Addition after.\n"
         )
-        done, calls, _, edited = self.follow_up(
+        done, _, _, edited = self.follow_up(
             [issue(12, APP)], label_exists=True, existing_body=existing, body=new_body)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("Owner note before.", edited)
         self.assertIn("Addition after.", edited)
         self.assertIn("### Customer", edited)
         self.assertNotIn("old body", edited)
-        self.assertEqual(edited, "Owner note before.\n\n" + new_body + "\n\nAddition after.\n")
+        self.assertEqual(
+            edited,
+            "Owner note before.\n\n" + new_body.rstrip("\n") + "\n\nAddition after.\n")
 
-    def test_a_body_without_a_marked_block_gets_the_new_block_appended(self):
+    def test_an_update_keeps_crlf_text_outside_the_block(self):
         new_body = (
             "<!-- record-followup:start -->\n"
             "### Customer\n\nThe lanes.\n"
             "<!-- record-followup:end -->\n"
         )
-        cases = {
+        existing = (
+            "Owner note before.\r\n\r\n"
+            "<!-- record-followup:start -->\r\n"
+            "old body\r\n"
+            "<!-- record-followup:end -->\r\n\r\n"
+            "Addition after.\r\n"
+        )
+        done, _, _, edited = self.follow_up(
+            [issue(12, APP)], label_exists=True, existing_body=existing, body=new_body)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(
+            edited,
+            "Owner note before.\r\n\r\n" + new_body.rstrip("\n")
+            + "\r\n\r\nAddition after.\r\n")
+
+    def unmarked_bodies(self):
+        return {
             "no markers": "Owner text.\n",
             "no trailing newline": "Owner text.",
             "start only": "Owner text.\n<!-- record-followup:start -->\n",
@@ -352,13 +374,38 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
                 "<!-- record-followup:start -->\n"
             ),
         }
-        for name, existing in cases.items():
+
+    def test_a_body_without_a_marked_block_gets_the_new_block_appended(self):
+        new_body = (
+            "<!-- record-followup:start -->\n"
+            "### Customer\n\nThe lanes.\n"
+            "<!-- record-followup:end -->\n"
+        )
+        for name, existing in self.unmarked_bodies().items():
             with self.subTest(name=name):
-                done, calls, _, edited = self.follow_up(
+                done, _, _, edited = self.follow_up(
                     [issue(12, APP)], label_exists=True, existing_body=existing, body=new_body)
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 separator = "\n" if existing.endswith("\n") else "\n\n"
                 self.assertEqual(edited, existing + separator + new_body)
+
+    def test_a_second_run_on_an_appended_body_keeps_the_note_and_one_block(self):
+        new_body = (
+            "<!-- record-followup:start -->\n"
+            "### Customer\n\nThe lanes.\n"
+            "<!-- record-followup:end -->\n"
+        )
+        for name, existing in self.unmarked_bodies().items():
+            with self.subTest(name=name):
+                done, _, _, first = self.follow_up(
+                    [issue(12, APP)], label_exists=True, existing_body=existing, body=new_body)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                done, _, _, second = self.follow_up(
+                    [issue(12, APP)], label_exists=True, existing_body=first, body=new_body)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn("Owner text.", second)
+                self.assertEqual(second.count(new_body.rstrip("\n")), 1)
+                self.assertEqual(second, first)
 
     def field_writes(self, calls):
         """The arguments of each `setIssueFieldValue` mutation call."""
@@ -383,9 +430,48 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
                 self.assertEqual(writes[0]["option"], "OPTION_Urgent")
                 self.assertEqual(writes[0]["field"], "FIELD_PRIORITY")
 
+    def test_a_new_issue_with_unset_priority_is_raised(self):
+        done, calls, _, _ = self.follow_up()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        writes = self.field_writes(calls)
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(writes[0]["option"], "OPTION_Urgent")
+        self.assertEqual(writes[0]["field"], "FIELD_PRIORITY")
+
     def test_priority_already_urgent_is_left_alone(self):
         done, calls, _, _ = self.follow_up(
             [issue(12, APP)], label_exists=True, existing_body="body\n", priority="Urgent")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.field_writes(calls), [])
+        self.assertNotIn("::warning::", done.stdout)
+
+    def test_a_false_viewer_can_set_fields_warns_and_writes_nothing(self):
+        done, calls, _, _ = self.follow_up(
+            [issue(12, APP)], label_exists=True, existing_body="body\n",
+            priority="Low", can_set_fields=False)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(
+            "::warning::record follow-up: could not set Priority urgent on issue #12: ",
+            done.stdout,
+        )
+        self.assertIn("viewerCanSetFields is false", done.stdout)
+        self.assertEqual(self.field_writes(calls), [])
+
+    def test_a_missing_priority_field_warns_and_writes_nothing(self):
+        done, calls, _, _ = self.follow_up(
+            [issue(12, APP)], label_exists=True, existing_body="body\n",
+            priority="Low", has_priority_field=False)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(
+            "::warning::record follow-up: could not set Priority urgent on issue #12: ",
+            done.stdout,
+        )
+        self.assertEqual(self.field_writes(calls), [])
+
+    def test_a_priority_outside_the_levels_is_left_alone(self):
+        done, calls, _, _ = self.follow_up(
+            [issue(12, APP)], label_exists=True, existing_body="body\n",
+            priority="Critical")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(self.field_writes(calls), [])
         self.assertNotIn("::warning::", done.stdout)
