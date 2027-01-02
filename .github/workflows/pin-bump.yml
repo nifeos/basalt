@@ -790,7 +790,7 @@ jobs:
           import sys
 
           existing_path, body_path = sys.argv[1:]
-          existing = pathlib.Path(existing_path).read_text(newline="")
+          existing = pathlib.Path(existing_path).read_text(newline="").removesuffix("\n")
           generated = pathlib.Path(body_path).read_text(newline="")
           start_marker = "<!-- record-followup:start -->"
           end_marker = "<!-- record-followup:end -->"

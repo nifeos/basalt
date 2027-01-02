@@ -40,7 +40,9 @@ if args[:2] == ["api", "repos/nifeos/record"]:
     print("nifeos/record")
 elif args[:1] == ["api"] and len(args) > 1 \\
         and args[1].startswith("repos/nifeos/record/issues/"):
-    print(case["existing_body"], end="")
+    if case.get("refuse_body_read"):
+        sys.exit(1)
+    print(case["existing_body"])
 elif args[:2] == ["api", "graphql"]:
     given = {}
     for i, arg in enumerate(args):
@@ -203,7 +205,8 @@ class TheRecordBodyIsComplete(unittest.TestCase):
 class TheRecordIssueIsLabelled(unittest.TestCase):
     def follow_up(self, issues=(), label_exists=False, can_create=True, can_set=True,
                   existing_body="", priority=None, can_set_fields=True,
-                  has_priority_field=True, refuse_field_write=False, body="body\n"):
+                  has_priority_field=True, refuse_body_read=False,
+                  refuse_field_write=False, body="body\n"):
         """Run the step; return the process, `gh` calls, summary and edited body."""
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
@@ -225,6 +228,7 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
                 "priority": priority,
                 "can_set_fields": can_set_fields,
                 "has_priority_field": has_priority_field,
+                "refuse_body_read": refuse_body_read,
                 "refuse_field_write": refuse_field_write,
             }
             env = dict(
@@ -289,6 +293,13 @@ class TheRecordIssueIsLabelled(unittest.TestCase):
                     self.changes(calls),
                     [["issue", "edit", "12"], ["issue", "edit", "12", "--add-label", "main-red"]],
                 )
+
+    def test_a_failed_body_read_stops_before_an_edit(self):
+        done, calls, _, _ = self.follow_up(
+            [issue(12, APP)], label_exists=True, refuse_body_read=True)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("could not read issue #12", done.stdout)
+        self.assertEqual(self.changes(calls), [])
 
     def test_a_label_that_cannot_be_set_fails_after_the_issue_is_filed(self):
         done, calls, summary, _ = self.follow_up(can_create=False, can_set=False)
